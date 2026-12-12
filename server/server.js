@@ -20,7 +20,7 @@ const DEVICE_TOKEN = process.env.DEVICE_TOKEN || 'CHANGE_ME_LONG_RANDOM_STRING';
 // skip the public rate limit and to cancel their own still-queued jobs.
 const INTERNAL_TOKEN = process.env.INTERNAL_TOKEN || '';
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ||
-  'https://evankoza.com,https://www.evankoza.com,http://localhost:8000,http://127.0.0.1:8000'
+  'https://evankoza.com,https://www.evankoza.com,https://meaningwithoutany.ca,https://www.meaningwithoutany.ca,http://localhost:8000,http://127.0.0.1:8000'
 ).split(',').map(s => s.trim());
 
 const WIDTH_DOTS = 384;
@@ -30,7 +30,7 @@ const MAX_HEIGHT = 400;           // rows (~5 cm of paper — public page, save 
 // with a pause + paper feed between each; ~30 s at the head, inside the
 // bridge's 45 s post-job probe window
 const MAX_HEIGHT_INTERNAL = 1200;
-const MAX_NOTE_HEIGHT = 120;      // the visitor's contact line, printed in the header
+const MAX_NOTE_HEIGHT = 120;      // the visitor's contact line, printed under their nickname
 const MAX_QUEUE = 50;               // the printer PC can be off for hours — hold a real backlog
 const QUEUE_FILE = process.env.QUEUE_FILE || ''; // set to persist the queue across restarts
 const JOB_TIMEOUT_MS = 180_000; // max-length job + slow-burn pauses can near 2 min
@@ -145,9 +145,52 @@ function textRows(text, pad = 4) {
   }
   return buf;
 }
-function ruleRows() { // 2-row line with a little air under it, between header and design
-  const buf = Buffer.alloc(WIDTH_BYTES * 8);
-  buf.fill(0xff, WIDTH_BYTES * 1, WIDTH_BYTES * 3);
+const setDot = (buf, x, y) => { buf[y * WIDTH_BYTES + (x >> 3)] |= 0x80 >> (x & 7); };
+
+// A "[" down the far left of the whole receipt: the sender's message sits
+// inside it, the dashed line and the sender's name close it off at the bottom.
+const BRACKET = { stroke: 4, tick: 26 };
+const BRACKET_INSET = BRACKET.stroke + 6; // keep the dashes off the bracket
+// Dashed line separating the message from its sender; the shaded sender
+// block starts right under it.
+const DASH = { on: 10, off: 6, thick: 3, start: BRACKET_INSET + 6 };
+function dashRows(padTop = 8, padBottom = padTop) {
+  const rows = padTop + DASH.thick + padBottom;
+  const buf = Buffer.alloc(WIDTH_BYTES * rows);
+  for (let y = padTop; y < padTop + DASH.thick; y++)
+    for (let x = DASH.start; x < WIDTH_DOTS - 4; x++)
+      if ((x - DASH.start) % (DASH.on + DASH.off) < DASH.on) setDot(buf, x, y);
+  return buf;
+}
+
+function bracket(bits) {
+  const rows = bits.length / WIDTH_BYTES;
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < BRACKET.stroke; x++) setDot(bits, x, y);
+  for (const y0 of [0, rows - BRACKET.stroke])
+    for (let y = y0; y < y0 + BRACKET.stroke; y++)
+      for (let x = 0; x < BRACKET.tick; x++) setDot(bits, x, y);
+  return bits;
+}
+const blankRows = n => Buffer.alloc(WIDTH_BYTES * n);
+const getDot = (buf, x, y) => buf[y * WIDTH_BYTES + (x >> 3)] & (0x80 >> (x & 7));
+
+// A light stipple behind the sender block (~1 dot in 8, staggered) so it
+// reads as its own grey band. Dots stay 2px clear of any text, so the name
+// and contact line keep a clean white outline and print as sharp as before.
+function shade(buf, fromX = BRACKET.stroke + 2) {
+  const rows = buf.length / WIDTH_BYTES;
+  const ink = Buffer.from(buf);
+  const nearInk = (x, y) => {
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && xx < WIDTH_DOTS && yy >= 0 && yy < rows && getDot(ink, xx, yy)) return true;
+    }
+    return false;
+  };
+  for (let y = 0; y < rows; y += 2)
+    for (let x = fromX + ((y >> 1) & 1) * 2; x < WIDTH_DOTS; x += 4)
+      if (!nearInk(x, y)) setDot(buf, x, y);
   return buf;
 }
 
@@ -281,11 +324,15 @@ app.post('/api/print', (req, res) => {
     if (!noteBits || noteBits.length !== WIDTH_BYTES * note.height) return reject(400, 'note length mismatch');
   }
 
-  // public prints: sender's nickname, then their contact line, then the design,
-  // all one job so it tears off as one receipt
+  // public prints: the design, a dashed line, then who sent it (nickname and
+  // their contact line), all wrapped in a "[" down the left edge — one job,
+  // so it tears off as one receipt
   let rows = height;
   if (nick) {
-    bits = Buffer.concat([textRows(`FROM ${nick}`), ...(noteBits ? [noteBits] : []), ruleRows(), bits]);
+    const sender = shade(Buffer.concat([
+      textRows(`FROM ${nick}`, 8), ...(noteBits ? [noteBits] : []), blankRows(8),
+    ]));
+    bits = bracket(Buffer.concat([blankRows(10), bits, dashRows(8, 0), sender]));
     rows = bits.length / WIDTH_BYTES;
   }
 
