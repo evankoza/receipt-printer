@@ -175,21 +175,21 @@ function bracket(bits) {
 const blankRows = n => Buffer.alloc(WIDTH_BYTES * n);
 const getDot = (buf, x, y) => buf[y * WIDTH_BYTES + (x >> 3)] & (0x80 >> (x & 7));
 
-// A light stipple behind the sender block (~1 dot in 8, staggered) so it
-// reads as its own grey band. Dots stay 2px clear of any text, so the name
-// and contact line keep a clean white outline and print as sharp as before.
+// An even dot grid behind the sender block (1 dot in 4) so it reads as its
+// own grey band — sparser than this washes out on thermal paper. Dots stay 1px clear of any text, so the name
+// and contact line keep a thin white outline and print as sharp as before.
 function shade(buf, fromX = BRACKET.stroke + 2) {
   const rows = buf.length / WIDTH_BYTES;
   const ink = Buffer.from(buf);
   const nearInk = (x, y) => {
-    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const xx = x + dx, yy = y + dy;
       if (xx >= 0 && xx < WIDTH_DOTS && yy >= 0 && yy < rows && getDot(ink, xx, yy)) return true;
     }
     return false;
   };
   for (let y = 0; y < rows; y += 2)
-    for (let x = fromX + ((y >> 1) & 1) * 2; x < WIDTH_DOTS; x += 4)
+    for (let x = fromX; x < WIDTH_DOTS; x += 2)
       if (!nearInk(x, y)) setDot(buf, x, y);
   return buf;
 }
