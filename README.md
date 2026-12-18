@@ -77,6 +77,7 @@ messenger.
 | `PEOPLE_FILE` | who can message, and each printer's bridge token (default `server/people.json`) |
 | `QUEUE_FILE` | keeps waiting jobs across restarts (recommended) |
 | `MESSAGES_FILE` | message history (default: next to `PEOPLE_FILE`) |
+| `MESSENGER_URL` | the messenger is hosted on another site: `/messages` sends people there (add that site to `ALLOWED_ORIGINS`) |
 | `MESSENGER_HOSTS` | domains whose front page is the messenger |
 | `ALLOWED_ORIGINS` | sites allowed to call the public print API (evankoza.com) |
 | `PUBLIC_PRINTER` | which printer the public editor prints on (otherwise set by `people.js public`) |
@@ -164,6 +165,11 @@ rotate, flip, duplicate, snap to the centre and edges, draw lines, boxes and
 ovals, and pinch to resize. Long text wraps and the paper grows to fit.
 Each past print can be copied as a picture (without its frame: `FRAME` in
 `messages.js` must match the server's) or printed again.
+
+Evan's copy is hosted at werunweb.com (repo `evankoza/werunweb.com`). After
+changing `web/messages.*`, run `python publish-messenger.py <that clone> <relay url>`
+and push that repo.
+
 Keys: Ctrl+Z / Ctrl+Shift+Z, Ctrl+D duplicate, arrows nudge (Shift = 10),
 Delete, Esc, Ctrl+Enter send; Alt while dragging turns snapping off.
 Bump `?v=` in `messages.html` when `messages.js` changes.

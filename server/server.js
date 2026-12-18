@@ -36,6 +36,9 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ||
 ).split(',').map(s => s.trim());
 // Hostnames whose "/" is the messenger instead of the public editor, e.g. a
 // spare domain pointed at this relay: MESSENGER_HOSTS=msg.example.com
+// The messenger is hosted on another site (MESSENGER_URL=https://example.com/):
+// send /messages there. Browsers carry a personal link's #key=... along.
+const MESSENGER_URL = process.env.MESSENGER_URL || '';
 const MESSENGER_HOSTS = (process.env.MESSENGER_HOSTS || '').split(',').map(s => s.trim()).filter(Boolean);
 
 const WIDTH_DOTS = 384;
@@ -65,6 +68,8 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Max-Age', '7200'); // don't re-ask before every poll
+    res.vary('Origin');
   }
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
@@ -77,7 +82,8 @@ const webDir = path.join(HERE, '..', 'web');
 if (fs.existsSync(webDir)) {
   app.get('/', (req, res, next) =>
     MESSENGER_HOSTS.includes(req.hostname) ? res.sendFile(path.join(webDir, 'messages.html')) : next());
-  app.get('/messages', (req, res) => res.sendFile(path.join(webDir, 'messages.html')));
+  app.get(['/messages', '/messages.html'], (req, res) =>
+    MESSENGER_URL ? res.redirect(302, MESSENGER_URL) : res.sendFile(path.join(webDir, 'messages.html')));
   app.use(express.static(webDir));
 }
 

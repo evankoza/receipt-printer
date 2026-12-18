@@ -1124,7 +1124,7 @@ function trimRows(bits, h, margin = 6) {
 // ======================= Paper Mail: people, sending, conversation =======
 
 // ---------- login ----------
-// The personal link is /messages#key=...; the fragment never reaches the
+// The personal link is <this page>#key=...; the fragment never reaches the
 // server's logs. It is remembered, so the bare page works afterwards. It stays
 // in the address bar on purpose: "Add to Home Screen" on iOS keeps its own
 // storage and only carries over what is in the URL.
@@ -1132,8 +1132,9 @@ const hashKey = new URLSearchParams(location.hash.slice(1)).get('key');
 if (hashKey) localStorage.setItem('pm_key', hashKey);
 const KEY = localStorage.getItem('pm_key') || '';
 
+const RELAY = document.querySelector('meta[name=relay]').content;
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(RELAY + path, {
     ...opts,
     headers: { Authorization: `Bearer ${KEY}`, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
   });
@@ -1179,7 +1180,7 @@ function renderContacts() {
     if (unread) unreadTotal++;
     b.innerHTML = '<span class="dot"></span><span class="n"></span>' + (unread ? '<span class="new">new</span>' : '');
     b.querySelector('.dot').classList.add(c.printerOnline ? 'on' : c.bridgeOnline ? 'half' : 'off');
-    b.querySelector('.n').textContent = (c.id === to ? 'To ' : '') + (c.self ? `${c.name} (me)` : c.name);
+    b.querySelector('.n').textContent = (c.id === to ? 'To ' : '') + c.name;
     b.title = c.printerOnline ? 'Printer on' : c.bridgeOnline ? 'Printer switched off' : 'Printer offline';
     b.addEventListener('click', () => selectContact(c.id));
     box.appendChild(b);
@@ -1243,6 +1244,17 @@ printBtn.addEventListener('click', async () => {
 const threadItems = new Map(); // message id -> { el, msg }
 const bitsCache = new Map();   // message id -> Promise<{height,data}>
 
+// ?cors: browsers may hold a copy saved before the page moved to its own site,
+// which they would refuse to use there.
+function getBits(id) {
+  if (!bitsCache.has(id)) {
+    const p = api(`/api/messages/${id}/bits?cors`);
+    p.catch(() => bitsCache.delete(id));
+    bitsCache.set(id, p);
+  }
+  return bitsCache.get(id);
+}
+
 function stateText(m) {
   if (m.state === 'done') return ['Printed ✓', 'ok'];
   if (m.state === 'printing') return ['Printing…', 'wait'];
@@ -1283,7 +1295,7 @@ async function during(btn, done, action) {
 // sender at the bottom, a 4-dot bar down the left. A copy is just the picture.
 const FRAME = { top: 10, bottom: 63, left: 4 };
 async function printPng(m) {
-  const b = await bitsCache.get(m.id);
+  const b = await getBits(m.id);
   const full = document.createElement('canvas');
   full.width = W; full.height = b.height;
   drawPacked(full, b.data, b.height, [0, 0, 0], [255, 255, 255]);
@@ -1327,12 +1339,14 @@ function upsertMessage(m) {
     // newest on top
     const older = [...threadItems.values()].filter(i => i.msg.id < m.id).sort((a, b) => b.msg.id - a.msg.id)[0];
     if (older) older.el.before(el); else $('thread').append(el);
-    item = { el, meta, again, msg: m };
+    item = { el, cv, meta, again, msg: m };
     threadItems.set(m.id, item);
-    if (!bitsCache.has(m.id)) bitsCache.set(m.id, api(`/api/messages/${m.id}/bits`));
-    bitsCache.get(m.id).then(b => drawPacked(cv, b.data, b.height)).catch(() => bitsCache.delete(m.id));
   }
   item.msg = m;
+  if (!item.drawn) {          // a picture that failed to load is tried again on the next poll
+    item.drawn = true;
+    getBits(m.id).then(b => drawPacked(item.cv, b.data, b.height)).catch(() => { item.drawn = false; });
+  }
   const [text, cls] = stateText(m);
   const { meta } = item;
   item.again.hidden = m.state === 'queued' || m.state === 'printing';   // it's already on its way
