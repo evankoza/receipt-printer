@@ -159,7 +159,7 @@ Docker image already uses Ubuntu's Python.
 
 `web/messages.html` + `messages.js` is the editor from meaningwithoutany.ca
 with people and a conversation added. On top of that editor it can paste
-(Ctrl+V or the Paste button) and drop pictures anywhere, undo/redo, crop,
+(Ctrl+V) and drop pictures anywhere, undo/redo, crop,
 rotate, flip, duplicate, snap to the centre and edges, draw lines, boxes and
 ovals, and pinch to resize. Long text wraps and the paper grows to fit.
 Keys: Ctrl+Z / Ctrl+Shift+Z, Ctrl+D duplicate, arrows nudge (Shift = 10),

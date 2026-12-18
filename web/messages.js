@@ -642,22 +642,6 @@ window.addEventListener('paste', e => {
   else if (text) { e.preventDefault(); pasteText(text); }
 });
 
-// The button is for phones, which have no Ctrl+V.
-$('pasteBtn').addEventListener('click', async () => {
-  try {
-    const items = await navigator.clipboard.read();
-    for (const it of items) {
-      const type = it.types.find(t => t.startsWith('image/'));
-      if (type) { await addPictures([await it.getType(type)]); return; }
-    }
-    for (const it of items)
-      if (it.types.includes('text/plain')) { pasteText(await (await it.getType('text/plain')).text()); return; }
-    setBtn('err', 'Nothing copied yet');
-  } catch {
-    setBtn('err', matchMedia('(pointer: coarse)').matches ? "Your browser didn't allow pasting" : 'Press Ctrl+V to paste');
-  }
-});
-
 // Drop anywhere on the page. Dragging a layer in the list carries only
 // text/plain, so it never looks like a picture here.
 let dropDepth = 0;
@@ -1180,6 +1164,9 @@ function idleLabel() {
   return !c || c.self ? 'Print it' : `Send to ${c.name}`;
 }
 
+const historyOpen = () => !$('thread').hidden;
+const hasNew = c => !(c.id === to && historyOpen()) && c.lastIncoming > (+localStorage.getItem(seenKey(c.id)) || 0);
+
 function renderContacts() {
   const box = $('people');
   box.innerHTML = '';
@@ -1187,22 +1174,21 @@ function renderContacts() {
   for (const c of contacts) {
     const b = document.createElement('button');
     b.className = 'person' + (c.id === to ? ' active' : '');
-    const unread = c.id !== to && c.lastIncoming > (+localStorage.getItem(seenKey(c.id)) || 0);
+    const unread = hasNew(c);
     if (unread) unreadTotal++;
     b.innerHTML = '<span class="dot"></span><span class="n"></span>' + (unread ? '<span class="new">new</span>' : '');
     b.querySelector('.dot').classList.add(c.printerOnline ? 'on' : c.bridgeOnline ? 'half' : 'off');
-    b.querySelector('.n').textContent = c.self ? `${c.name} (me)` : c.name;
+    b.querySelector('.n').textContent = (c.id === to ? 'To ' : '') + (c.self ? `${c.name} (me)` : c.name);
+    b.title = c.printerOnline ? 'Printer on' : c.bridgeOnline ? 'Printer switched off' : 'Printer offline';
     b.addEventListener('click', () => selectContact(c.id));
     box.appendChild(b);
   }
   document.title = unreadTotal ? `(${unreadTotal}) Paper Mail` : 'Paper Mail';
   const c = contact(to);
   if (c) {
-    const whose = c.self ? 'Your' : `${c.name}'s`;
-    $('toStatus').textContent = c.printerOnline ? `${whose} printer is on.`
-      : c.bridgeOnline ? `${whose} printer is switched off. It will print when it's back on.`
-      : `${whose} printer is offline. It will print when it's back.`;
-    $('threadTitle').textContent = c.self ? 'Printed on my printer' : `You & ${c.name}`;
+    $('toStatus').textContent = c.printerOnline ? '' : c.bridgeOnline ? 'switched off, prints later' : 'offline, prints later';
+    $('threadTitle').textContent = c.self ? 'My prints' : `You & ${c.name}`;
+    $('historyNew').hidden = !hasNew(c);
   }
   if (!printBtn.className.includes('sen') && !printBtn.className.includes('err')) setBtn('idle');
 }
@@ -1213,6 +1199,7 @@ function selectContact(id) {
     localStorage.setItem('pm_to', id);
     threadItems.clear();
     $('thread').innerHTML = '';
+    showLast();
     if (printBtn.className.includes('sent')) { sentData = null; setBtn('idle'); }  // same design, new person: fine
   }
   renderContacts();
@@ -1247,7 +1234,7 @@ printBtn.addEventListener('click', async () => {
     });
     sentData = data;
     setBtn('sent');
-    if (to === c.id) { upsertMessage(message); $('thread').scrollTop = $('thread').scrollHeight; }
+    if (to === c.id) { upsertMessage(message); showLast(); $('thread').scrollTop = 0; }
   } catch (err) {
     setBtn('err', err.message);
   }
@@ -1296,8 +1283,9 @@ function upsertMessage(m) {
     cv.addEventListener('click', () => zoom(cv));
     const meta = document.createElement('div');
     el.append(cv, meta);
-    const after = [...threadItems.values()].filter(i => i.msg.id < m.id).pop();   // keep order by id
-    if (after) after.el.after(el); else $('thread').prepend(el);
+    // newest on top
+    const older = [...threadItems.values()].filter(i => i.msg.id < m.id).sort((a, b) => b.msg.id - a.msg.id)[0];
+    if (older) older.el.before(el); else $('thread').append(el);
     item = { el, msg: m };
     threadItems.set(m.id, item);
     if (!bitsCache.has(m.id)) bitsCache.set(m.id, api(`/api/messages/${m.id}/bits`));
@@ -1306,9 +1294,27 @@ function upsertMessage(m) {
   item.msg = m;
   const [text, cls] = stateText(m);
   const meta = item.el.lastChild;
-  meta.textContent = `${when(m.at)} · ${text}`;
+  const who = m.from === m.to ? '' : m.from === me.id ? 'You · ' : `${contact(m.from)?.name || m.from} · `;
+  meta.textContent = `${who}${when(m.at)} · ${text}`;
   meta.className = 'meta ' + cls;
 }
+
+// The closed drawer still says how the latest one is doing.
+function showLast() {
+  const last = [...threadItems.values()].sort((a, b) => b.msg.id - a.msg.id)[0];
+  $('lastState').textContent = last ? last.el.lastChild.textContent : '';
+  $('lastState').className = last ? last.el.lastChild.className.replace('meta', '').trim() : '';
+}
+function markSeen() {
+  const inc = [...threadItems.values()].filter(i => i.msg.from === to).map(i => i.msg.id);
+  if (historyOpen() && inc.length) localStorage.setItem(seenKey(to), String(Math.max(...inc)));
+}
+$('historyBtn').addEventListener('click', () => {
+  $('thread').hidden = historyOpen();
+  $('historyBtn').setAttribute('aria-expanded', String(historyOpen()));
+  markSeen();
+  renderContacts();
+});
 
 let loadingThread = false;
 async function loadThread() {
@@ -1318,13 +1324,9 @@ async function loadThread() {
   try {
     const { messages } = await api(`/api/messages?with=${encodeURIComponent(who)}`);
     if (who !== to) return;
-    const t = $('thread');
-    const nearBottom = t.scrollHeight - t.scrollTop - t.clientHeight < 80;
-    const before = threadItems.size;
     for (const m of messages) upsertMessage(m);
-    if (threadItems.size !== before && (nearBottom || !before)) t.scrollTop = t.scrollHeight;
-    const lastIn = messages.filter(m => m.from === who).pop();
-    if (lastIn) localStorage.setItem(seenKey(who), String(lastIn.id));
+    showLast();
+    markSeen();
   } catch { /* next poll */ } finally {
     loadingThread = false;
     if (who !== to) loadThread();   // switched person while this was loading
