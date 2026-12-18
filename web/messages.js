@@ -298,8 +298,19 @@ function ditherToBits() {
 }
 
 // ---------- preview ----------
+// However something was moved, resized or typed: it stops at the end of the
+// longest paper allowed, and a corner of it always stays on the paper.
+function keepInside(el) {
+  if (el.type === 'draw') return;
+  const b = elBounds(el), seen = 16;
+  const y = Math.max(seen - b.h, Math.min(b.y, Math.max(0, MAX_H - b.h)));
+  const x = Math.max(seen - b.w, Math.min(b.x, W - seen));
+  el.x += x - b.x; el.y += y - b.y;
+}
+
 let renderQueued = false;
 function render() {
+  elements.forEach(keepInside);
   rememberSoon();
   if (renderQueued) return;
   renderQueued = true;
@@ -316,6 +327,7 @@ function render() {
     }
     pctx.putImageData(out, 0, 0);
     drawSelection();
+    $('tooLong').hidden = !tooLong();
     $('previewMeta').textContent =
       `384 × ${paperH} px  ·  ~${(paperH / 203 * 2.54).toFixed(1)} cm of paper`;
     latestBits = bits;
@@ -342,14 +354,16 @@ function drawSelection() {
   for (const g of guides) place('guide', { x: Math.min(g, W - 1), y: 0, w: 0, h: paperH });
   if (crop) { if (crop.a) place('cropbox', cropRect()); else place('selbox', crop.el); return; }
   if (!selected || selected.type === 'draw') return;   // draw layer: paint, no box
+  // the outline ends where the paper does, so the corner handle is always in reach
   const b = elBounds(selected);
+  const x0 = Math.max(-2, b.x - 2), x1 = Math.min(W + 2, b.x + b.w + 2);
+  const y0 = Math.max(-2, b.y - 2), y1 = Math.min(paperH + 2, b.y + b.h + 2);
   const box = document.createElement('div');
   box.className = 'selbox';
   // Percentages, not px: the paper is CSS-downscaled on narrow screens, and a
   // px box laid out in canvas coordinates would drift off the element.
   box.style.cssText =
-    `left:${pc(b.x - 2, W)}; top:${pc(b.y - 2, paperH)}; ` +
-    `width:${pc(b.w + 4, W)}; height:${pc(b.h + 4, paperH)};`;
+    `left:${pc(x0, W)}; top:${pc(y0, paperH)}; width:${pc(x1 - x0, W)}; height:${pc(y1 - y0, paperH)};`;
   const h = document.createElement('div');
   h.className = 'handle';
   h.addEventListener('pointerdown', startResize);
@@ -499,8 +513,7 @@ $('textSize').addEventListener('input', e => {
 $('imgScale').addEventListener('input', e => {
   e.target.nextElementSibling.value = e.target.value;
   if (selected && selected.type === 'image') {
-    selected.w = Math.max(4, Math.round(selected.img.width * e.target.value / 100));
-    selected.h = Math.max(4, Math.round(selected.w / selected.aspect));
+    setImageWidth(selected, selected.img.width * e.target.value / 100);
     growPaper(); render();
   }
 });
@@ -567,6 +580,12 @@ function contentBottom() {
   }
   return maxY;
 }
+// Something hangs off the end of the longest paper allowed (a drawing can't).
+const tooLong = () => elements.some(el => {
+  if (el.type === 'draw') return false;
+  const b = elBounds(el);
+  return b.y + b.h > MAX_H;
+});
 function fitPaper() { setPaperH(Math.max(100, contentBottom()) + 16); }
 // Long messages and tall photos get more paper by themselves.
 function growPaper() { const b = contentBottom() + 16; if (b > paperH) setPaperH(b); }
@@ -911,7 +930,7 @@ function paintShape({ el, base, start }, p, even) {
 // Resize a picture, keeping its top-left corner where it is.
 function setImageWidth(el, w) {
   const before = elBounds(el);
-  el.w = Math.max(8, Math.round(w));
+  el.w = Math.max(8, Math.round(Math.min(w, MAX_H * el.aspect)));
   el.h = Math.max(4, Math.round(el.w / el.aspect));
   const after = elBounds(el);
   el.x += before.x - after.x; el.y += before.y - after.y;
@@ -1004,6 +1023,9 @@ paper.addEventListener('pointermove', e => {
   drag.el.x = Math.round(p.x - drag.dx);
   drag.el.y = Math.round(p.y - drag.dy);
   snap(drag.el, e.altKey);
+  keepInside(drag.el);
+  const b = elBounds(drag.el);
+  if (b.y + b.h > paperH) setPaperH(b.y + b.h + 16);   // the paper follows it down, up to the limit
   render();
 });
 function pointerDone(e) {
@@ -1040,7 +1062,7 @@ function startResize(e) {
     const by = Math.max(0.02, 1 + (Math.abs(kx) > Math.abs(ky) ? kx : ky));
     if (el.type === 'image') setImageWidth(el, startW * by);
     else el.size = clampSize(startSize * by);
-    refreshPropsPanel(); render();
+    refreshPropsPanel(); growPaper(); render();
   };
   const up = ev => {
     if (ev.pointerId !== e.pointerId) return;
@@ -1213,13 +1235,20 @@ async function loadMe() {
     contacts = r.contacts;
     if (!contact(to)) to = (contacts.find(c => !c.self) || contacts[0] || {}).id || '';
     renderContacts();
-  } catch { /* offline for a moment: the next poll catches up */ }
+  } catch (err) {
+    // Never reached the relay at all: on a device inside the relay's own
+    // Tailscale network, browsers count it as a local address and can refuse
+    // it to a public site. The relay's own page works there.
+    if (RELAY && !me && !err.status && navigator.onLine) location.replace(`${RELAY}/messages#key=${KEY}`);
+    // otherwise offline for a moment: the next poll catches up
+  }
 }
 
 // ---------- sending ----------
 printBtn.addEventListener('click', async () => {
   const c = contact(to);
   if (!c) return;
+  if (tooLong()) { setBtn('err', 'Too long: 15 cm at most'); return; }
   setBtn('sending');
   try {
     // snap the paper to the content so we never print trailing blank roll

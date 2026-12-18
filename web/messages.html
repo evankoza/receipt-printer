@@ -212,6 +212,7 @@
   /* smooth scaling here: shrunk dither patterns turn to noise when pixelated */
   .note canvas { display: block; width: 100%; background: #fdfdf8; border: 1px solid var(--line); cursor: zoom-in; }
   .meta { font-family: var(--mono); font-size: 11px; color: var(--ink-muted); margin-top: 6px; text-align: center; }
+  #tooLong { background: var(--paper); border: 1px solid var(--line); border-width: 0 1px; padding: 0 16px 12px; color: #c92a2a; font-size: 13px; }
   .acts { display: flex; justify-content: center; gap: 6px; margin-top: 6px; }
   .acts button { height: auto; padding: 5px 12px; font-size: 12px; }
   .ok { color: #2f9e44 !important; } .wait { color: var(--accent) !important; } .bad { color: #c92a2a !important; }
@@ -297,6 +298,7 @@
         <div id="paperGrip" title="Drag to change paper length">⋯</div>
       </div>
     </div>
+    <div id="tooLong" hidden>Too long. A print can be 15 cm at most, so shorten it or make it smaller.</div>
     <div id="history">
       <button id="historyBtn" aria-expanded="false" aria-controls="thread">
         <span class="threadTitle">History</span>
@@ -422,6 +424,6 @@
 
 <dialog id="zoom"><canvas></canvas></dialog>
 
-<script src="messages.js?v=6"></script>
+<script src="messages.js?v=7"></script>
 </body>
 </html>
