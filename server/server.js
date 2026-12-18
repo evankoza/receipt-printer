@@ -110,8 +110,23 @@ function loadPeople() {
     (list.find(p => p.deviceToken) || {}).id || null;
   for (const p of list) {
     if (!p.deviceToken) continue;
-    if (!printers.has(p.id)) printers.set(p.id, newPrinter(p.id, p.name));
-    else printers.get(p.id).name = p.name;
+    if (!printers.has(p.id)) {
+      // Same token under a new name — e.g. the single-printer "default" when
+      // its owner is added with --token: hand over the live printer, its
+      // connected bridge and its queue, instead of starting an empty one that
+      // jobs would sit in until the bridge happened to reconnect.
+      const prev = [...printers.values()].find(pr => pr.token && secretEq(pr.token, p.deviceToken) &&
+        !list.some(q => q.id === pr.id));
+      if (prev) {
+        printers.delete(prev.id);
+        console.log(`printer "${prev.id}" is now "${p.id}"`);
+        prev.id = p.id;
+        printers.set(p.id, prev);
+      } else printers.set(p.id, newPrinter(p.id, p.name));
+    }
+    const pr = printers.get(p.id);
+    pr.name = p.name;
+    pr.token = p.deviceToken;
   }
   // A printer whose person was removed keeps its queue but loses its bridge.
   for (const [id, pr] of printers) {
