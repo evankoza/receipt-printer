@@ -1,15 +1,22 @@
 [Unit]
-Description=Thermal print relay (browser <-> ESP32 print bridge)
+Description=Thermal print relay (web pages <-> print bridges)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 User=www-data
-WorkingDirectory=/opt/thermal-print-relay
+WorkingDirectory=/opt/thermal-print-relay/server
+# people.json (who can message, printer tokens), messages.json (history) and
+# queue.json (jobs waiting for a printer) live here
+StateDirectory=thermal-print-relay
 Environment=PORT=8377
-Environment=DEVICE_TOKEN=CHANGE_ME_openssl_rand_hex_24
+Environment=PEOPLE_FILE=/var/lib/thermal-print-relay/people.json
+Environment=QUEUE_FILE=/var/lib/thermal-print-relay/queue.json
+# the domain(s) whose front page is the messenger
+Environment=MESSENGER_HOSTS=msg.example.com
 Environment=ALLOWED_ORIGINS=https://evankoza.com,https://www.evankoza.com
+# optional: Environment=INTERNAL_TOKEN=...   (services that skip the rate limit)
 ExecStart=/usr/bin/node server.js
 Restart=always
 RestartSec=5

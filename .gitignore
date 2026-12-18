@@ -8,3 +8,18 @@ server/package-lock.json
 
 # local tooling
 .claude/
+
+# relay state — tokens and message history, never commit
+server/people.json
+server/messages.json
+server/queue.json
+*.tmp
+
+# bridge local state / builds
+bridge/data/
+bridge-config.json
+bridge.log
+bridge/build/
+bridge/dist/
+*.spec
+__pycache__/

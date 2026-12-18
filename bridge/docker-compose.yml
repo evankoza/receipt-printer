@@ -1,0 +1,25 @@
+# Paper Mail bridge on a Linux server.
+#
+# 1. Pair the printer with the server once, on the host (PIN usually 0000):
+#      bluetoothctl            then:  power on / scan on / pair XX:XX:… / trust XX:XX:… / quit
+# 2. Fill in the two values below (the setup code you were sent, and the
+#    printer's Bluetooth address from step 1), then:
+#      docker compose up -d --build
+#      docker compose logs -f
+#
+# Bluetooth sockets only exist in the host's network namespace, hence
+# network_mode: host.
+services:
+  paper-mail-bridge:
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW]
+    environment:
+      PAPER_MAIL_RELAY: "wss://YOUR-RELAY-DOMAIN/device?token=PASTE-TOKEN-HERE"
+      PAPER_MAIL_PRINTER: "bt:AA:BB:CC:DD:EE:FF"   # or /dev/ttyUSB0 for a USB printer (then add a devices: entry)
+    volumes:
+      - ./data:/data
+    # For a USB/serial printer instead of Bluetooth:
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0

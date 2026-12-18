@@ -1,86 +1,191 @@
-# Thermal Receipt Printer — Web Print Station
+# Thermal Receipt Printers — Web Print Station & Paper Mail
 
-Print text and images from **evankoza.com** onto an MPT-II Bluetooth thermal
-receipt printer, via an ESP32 bridge.
+Two things run on one relay:
+
+- **The public editor** (`web/index.html`): anyone on **evankoza.com** can
+  print text and images on my MPT-II thermal printer.
+- **Paper Mail** (`web/messages.html`): a private messenger for a few people
+  who each have a receipt printer. Write a note, add a photo or a doodle,
+  and it comes out of your friend's printer — or waits in the queue until
+  their printer is back on.
 
 ```
-Browser (GitHub Pages)          Ubuntu server                ESP32              Printer
-┌────────────────────┐  HTTPS  ┌──────────────┐  WebSocket ┌────────────┐  BT  ┌────────┐
-│ web/  editor +     │ ──────► │ server/ relay │ ◄───────── │ firmware/  │ ───► │ MPT-II │
-│ dither preview     │  POST   │ queue + rate  │  (outbound │ SPP client │ SPP  │ ESC/POS│
-└────────────────────┘         │ limit         │   from ESP)└────────────┘      └────────┘
+ phone / browser                       relay (server/)                    bridges (bridge/)        printers
+┌─────────────────┐  HTTPS   ┌──────────────────────────────┐  WebSocket  ┌──────────────────┐ BT ┌──────────┐
+│ evankoza.com    │ ───────► │ /api/print  → public printer  │ ◄────────── │ Evan's PC        │ ─► │ MPT-II   │
+│ editor          │          │                               │  (outbound  └──────────────────┘    └──────────┘
+├─────────────────┤          │ /api/send   → anyone's printer│   from each ┌──────────────────┐ BT ┌──────────┐
+│ Paper Mail      │ ───────► │ per-printer queues, persisted │   bridge)   │ friend's server  │ ─► │ MPT-II   │
+│ (private links) │          │ message history               │ ◄────────── │ (Docker/systemd) │    └──────────┘
+└─────────────────┘          └──────────────────────────────┘             └──────────────────┘
 ```
 
-The browser does all rendering: it composes text/images on a 384-px-wide
-canvas, dithers it client-side (live preview), and sends a packed 1-bit bitmap.
-The ESP32 just streams `GS v 0` raster commands to the printer — the MPT-II is
-a standard ESC/POS printer (384 dots/line, 203 dpi, ~48 mm printable width).
+The browser does all the rendering. It composes text, photos and doodles on
+a 384-px-wide canvas and dithers them, so the live preview is pixel-for-pixel
+what prints. Then it sends a packed 1-bit bitmap. The relay adds the
+sender's name and the time at the bottom, so the sender line can't be
+forged, and queues the job for that printer. A **bridge** next to each
+printer streams the job as ESC/POS `GS v 0` raster commands. The MPT-II
+prints 384 dots per line at 203 dpi, about 48 mm wide.
 
-## 1. Relay (Ubuntu server)
+The relay only reports a print as done once the printer has answered a
+status query after the job. If a printer drops out, the job goes back in the
+queue and prints when the printer returns.
+
+**Setting up a friend?** Send them [`docs/FRIEND-SETUP.md`](docs/FRIEND-SETUP.md).
+
+---
+
+## 1. The relay (my server)
+
+### Run it
+
+Either systemd:
 
 ```bash
 sudo mkdir -p /opt/thermal-print-relay
-sudo cp server/server.js server/package.json /opt/thermal-print-relay/
-cd /opt/thermal-print-relay && sudo npm install --omit=dev
-
-# generate a device token and put it in the service file
-openssl rand -hex 24
-sudo cp server/thermal-print-relay.service /etc/systemd/system/
-sudo nano /etc/systemd/system/thermal-print-relay.service   # set DEVICE_TOKEN
+sudo cp -r server web /opt/thermal-print-relay/
+cd /opt/thermal-print-relay/server && sudo npm install --omit=dev
+sudo cp thermal-print-relay.service /etc/systemd/system/
+sudo nano /etc/systemd/system/thermal-print-relay.service   # set MESSENGER_HOSTS to your spare domain
 sudo systemctl enable --now thermal-print-relay
-curl localhost:8377/api/status
 ```
 
-Expose it as `print.evankoza.com` with your reverse proxy (must also proxy
-WebSocket upgrades on `/device`). Caddy example:
+or Docker (build from the repo root):
+
+```bash
+docker build -f server/Dockerfile -t thermal-print-relay .
+docker run -d --name relay --restart unless-stopped -p 8377:8377 \
+  -v /srv/print-relay:/data -e MESSENGER_HOSTS=msg.example.com thermal-print-relay
+```
+
+Point your reverse proxy at it. It has to pass WebSocket upgrades on
+`/device`, which Caddy does by itself:
 
 ```
-print.evankoza.com {
+print.evankoza.com, msg.example.com {
     reverse_proxy localhost:8377
 }
 ```
 
-(nginx needs `proxy_set_header Upgrade $http_upgrade; proxy_set_header
-Connection "upgrade";` on the `/device` location.)
+On any domain listed in `MESSENGER_HOSTS`, `/` shows the messenger.
+Everywhere else `/` is the public editor, and `/messages` is always the
+messenger.
 
-Built-in protections for public exposure: 3 prints/minute per IP, max 10
-queued jobs, max 2400 rows (~30 cm) per print, ESP32 authenticated by token.
+| Setting | What it does |
+|---|---|
+| `PEOPLE_FILE` | who can message, and each printer's bridge token (default `server/people.json`) |
+| `QUEUE_FILE` | keeps waiting jobs across restarts (recommended) |
+| `MESSAGES_FILE` | message history (default: next to `PEOPLE_FILE`) |
+| `MESSENGER_HOSTS` | domains whose front page is the messenger |
+| `ALLOWED_ORIGINS` | sites allowed to call the public print API (evankoza.com) |
+| `PUBLIC_PRINTER` | which printer the public editor prints on (otherwise set by `people.js public`) |
+| `INTERNAL_TOKEN` | lets local services skip the rate limit (`Authorization: Bearer …`) |
+| `DEVICE_TOKEN` | the old single-printer setup: still works, as a printer called `default` |
 
-## 2. Firmware (ESP32 DevKit / WROOM)
-
-1. Copy `firmware/src/config.example.h` to `firmware/src/config.h` (gitignored)
-   and fill in: WiFi credentials, relay host, the same
-   `DEVICE_TOKEN` as the service file, and the printer's Bluetooth name.
-2. If unsure of the name, set `PRINTER_NAME ""` and flash — it scans and lists
-   nearby Bluetooth devices on the serial monitor. Common names: `MPT-II`,
-   `MPT-2`, `BlueTooth Printer`. PIN is usually `0000` or `1234`.
-3. Build & flash: `pio run -t upload && pio device monitor`
-   (PlatformIO; or open in VS Code with the PlatformIO extension).
-
-Turn the printer on, and the serial monitor should show WiFi → relay → printer
-all connecting. The bridge auto-reconnects to everything.
-
-## 3. Web editor (GitHub Pages)
-
-`web/index.html` + `web/app.js` are fully static. Set `RELAY_URL` at the top
-of `app.js`, then copy both files into your GitHub Pages repo (e.g. under
-`/print/`). The status pill in the header shows live printer availability.
-
-Editor features: draggable/resizable text & image elements, fonts/sizes/align,
-paper length with auto-fit, and live-tunable print styles — Floyd–Steinberg,
-Atkinson, Bayer 4×4/8×8, halftone dots, crosshatch, plain threshold — with
-brightness/contrast/threshold/pattern-size/invert controls. What you see in
-the preview is pixel-for-pixel what prints.
-
-## Testing locally without hardware
+### Add people
 
 ```bash
-cd server && DEVICE_TOKEN=test npm start
-cd web && python -m http.server 8000   # then set RELAY_URL to http://localhost:8377
+cd server   # inside Docker: docker exec -it relay sh, then the same commands
+export PEOPLE_FILE=/var/lib/thermal-print-relay/people.json   # wherever yours lives
+export PUBLIC_URL=https://msg.example.com                       # used to print the links
+node people.js add evan "Evan" --tz America/Toronto
+node people.js add sam "Sam"
 ```
 
-`localhost:8000` is already in the relay's default CORS allowlist.
+Each `add` prints two things:
 
-`server/fake-esp32.test.js` simulates the ESP32 bridge (connects, reports the
-printer online, acks jobs) so you can exercise the whole pipeline with zero
-hardware: `DEVICE_TOKEN=test node server.js` + `node fake-esp32.test.js`.
+- a **messenger link** (`…/messages#key=…`): open it once on each phone or
+  computer and you're logged in. It works like a password, so only send it
+  to that person.
+- a **bridge setup code** (`wss://…/device?token=…`): paste it into that
+  person's bridge setup.
+
+Other commands: `list`, `link <id>`, `bridge <id>`, `new-key <id>` (replaces
+the messenger link), `new-token <id>` (cuts off the old bridge), `public <id>`
+(which printer the public editor uses), `remove <id>`. The running relay
+picks up changes within a couple of seconds.
+
+### Moving the existing single-printer setup over
+
+Add yourself with the token your bridge uses today, so nothing breaks:
+
+```bash
+node people.js add evan "Evan" --token <current DEVICE_TOKEN>
+```
+
+Then remove `DEVICE_TOKEN` from the service or container environment.
+Jobs already queued in the old format move over to the public printer
+automatically.
+
+> The old `bridge_win.py` had that token written into the code, and it is
+> still in git history. Once the new bridge is running, replace it:
+> `node people.js new-token evan`, then run `bridge setup` again with the new code.
+
+Limits: public prints are 3/minute per IP, up to 400 rows (about 5 cm),
+signed with a nickname like BRAVE-OTTER. Messages are 10/minute per person
+and up to 1200 rows (about 15 cm). Each printer can queue 50 jobs. The
+history keeps the last 300 messages.
+
+## 2. Bridges (next to each printer)
+
+`bridge/bridge.py` is one program for every setup. It reaches the printer
+through a Bluetooth serial port (Windows COM port, macOS `/dev/cu.*`, Linux
+`/dev/rfcomm*`), directly over Bluetooth on Linux (`bt:AA:BB:…`, no
+`rfcomm bind` needed), or through a USB serial printer.
+
+| Where | How |
+|---|---|
+| **Windows PC** | Download `PaperMailBridge.exe` (see below) and double-click it. The setup asks for the code, finds the paired printer, prints a test receipt and adds itself to startup. |
+| **Linux server, Docker** | Pair the printer on the host with `bluetoothctl`, fill in `bridge/docker-compose.yml`, then `docker compose up -d --build` |
+| **Linux server, no Docker** | `python3 -m venv ~/pmb && ~/pmb/bin/pip install -r requirements.txt && ~/pmb/bin/python bridge.py setup` (it can pair the printer and installs a systemd service) |
+| **Mac** | `pip3 install -r requirements.txt && python3 bridge.py setup` (installs a login item) |
+
+Other commands: `bridge printers` (what it can see), `bridge test` (print a
+test receipt), `bridge status`, `bridge install` / `uninstall` (autostart),
+and `bridge run`. Only one copy runs per machine. Logs go to `bridge.log`
+in the settings folder that `bridge status` shows.
+
+**Getting the Windows `.exe`:** GitHub Actions builds it whenever `bridge/`
+changes (`.github/workflows/bridge-build.yml`). It's under the run's
+*Artifacts* section, as `PaperMailBridge-windows`. Pushing a tag like
+`bridge-v1` also attaches it to a release.
+
+Use the system's own Python on Linux (`/usr/bin/python3`). Some
+self-compiled or pyenv Pythons are built without Bluetooth sockets. The
+Docker image already uses Ubuntu's Python.
+
+## 3. The public editor (GitHub Pages)
+
+`web/index.html` and `web/app.js` are fully static. Set `RELAY_URL` at the
+top of `app.js` and copy both into the GitHub Pages repo. The live copy is
+`experiments/print.html` in evankoza.github.io, which has moved ahead of
+this one.
+
+Editor features: draggable and resizable text and image elements, fonts,
+sizes and alignment, paper length with auto-fit, and live-tunable dithering
+(Floyd–Steinberg, Atkinson, Bayer, halftone, crosshatch, threshold).
+
+## Testing without hardware
+
+```bash
+cd server && npm install
+PEOPLE_FILE=/tmp/people.json PUBLIC_URL=http://localhost:8377 node people.js add evan Evan
+PEOPLE_FILE=/tmp/people.json PUBLIC_URL=http://localhost:8377 node people.js add sam Sam
+PEOPLE_FILE=/tmp/people.json node server.js
+# in another terminal: a fake printer for sam, saving each print as job-<id>.pbm
+node fake-esp32.test.js "ws://localhost:8377/device?token=<sam's token>"
+# open Evan's messenger link and send something to Sam
+```
+
+`localhost:8000` is in the default CORS allowlist, for serving `web/`
+separately with `python -m http.server 8000`.
+
+## ESP32 firmware (retired)
+
+`firmware/` is the original ESP32 bridge: WiFi to the relay, Bluetooth
+Classic to the printer. It still speaks the same protocol. Put a printer's
+bridge token in `DEVICE_TOKEN` in `firmware/src/config.h` (copy it from
+`config.example.h`), then run `pio run -t upload`. The PC/server bridge
+replaced it because running BT Classic and WiFi together on the ESP32
+wasn't reliable.
