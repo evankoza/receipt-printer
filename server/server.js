@@ -81,6 +81,10 @@ if (fs.existsSync(webDir)) {
   app.use(express.static(webDir));
 }
 
+// Compare secrets in constant time, whatever their lengths.
+const digest = s => crypto.createHash('sha256').update(String(s)).digest();
+const secretEq = (a, b) => !!a && !!b && crypto.timingSafeEqual(digest(a), digest(b));
+
 // ---- people & printers ----
 // people.json: { "publicPrinter": "evan", "people": [
 //   { "id": "evan", "name": "Evan", "loginKey": "...", "deviceToken": "...", "tz": "America/Toronto" } ] }
@@ -137,10 +141,6 @@ function loadPeople() {
 }
 loadPeople();
 fs.watchFile(PEOPLE_FILE, { interval: 2000 }, () => loadPeople());
-
-// Compare secrets in constant time, whatever their lengths.
-const digest = s => crypto.createHash('sha256').update(String(s)).digest();
-const secretEq = (a, b) => !!a && !!b && crypto.timingSafeEqual(digest(a), digest(b));
 
 function bearer(req) {
   const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
