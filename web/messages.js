@@ -40,7 +40,8 @@ function addTextEl() {
 // `at`: centre it there (a picture dropped on the paper), else below the rest
 function addImageEl(img, name, at = null) {
   dropStarter();
-  const scale = Math.min(1, (W - 20) / img.width, (MAX_H - 36) / img.height);
+  // a copied print is exactly paper width: keep it dot for dot, or it turns to mush
+  const scale = Math.min(1, (img.width === W ? W : W - 20) / img.width, (MAX_H - 36) / img.height);
   const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
   const el = {
     id: elSeq++, type: 'image', img, name, w, h,
@@ -1186,8 +1187,6 @@ function renderContacts() {
   document.title = unreadTotal ? `(${unreadTotal}) Paper Mail` : 'Paper Mail';
   const c = contact(to);
   if (c) {
-    $('toStatus').textContent = c.printerOnline ? '' : c.bridgeOnline ? 'switched off, prints later' : 'offline, prints later';
-    $('threadTitle').textContent = c.self ? 'My prints' : `You & ${c.name}`;
     $('historyNew').hidden = !hasNew(c);
   }
   if (!printBtn.className.includes('sen') && !printBtn.className.includes('err')) setBtn('idle');
@@ -1259,18 +1258,46 @@ function when(t) {
     : d.toLocaleString([], { month: 'short', day: 'numeric', ...time });
 }
 
-function drawPacked(cv, b64, h) {
+function drawPacked(cv, b64, h, ink = [20, 20, 30], bare = [250, 250, 244]) {
   const bin = atob(b64);
   const x = cv.getContext('2d');
   const img = x.createImageData(W, h);
   for (let i = 0; i < W * h; i++) {
     const on = bin.charCodeAt(i >> 3) & (0x80 >> (i & 7));
-    img.data[i * 4] = img.data[i * 4 + 1] = on ? 20 : 250;
-    img.data[i * 4 + 2] = on ? 30 : 244;
+    img.data.set(on ? ink : bare, i * 4);
     img.data[i * 4 + 3] = 255;
   }
   x.putImageData(img, 0, 0);
 }
+
+// Run a small button's action and say on the button how it went.
+async function during(btn, done, action) {
+  const label = btn.textContent;
+  btn.disabled = true;
+  try { await action(); btn.textContent = done; }
+  catch (err) { btn.textContent = err.name === 'NotAllowedError' ? "Browser didn't allow it" : err.message; }
+  setTimeout(() => { btn.textContent = label; btn.disabled = false; }, 1600);
+}
+
+// The relay frames every message: 10 blank rows on top, 63 rows of dashes and
+// sender at the bottom, a 4-dot bar down the left. A copy is just the picture.
+const FRAME = { top: 10, bottom: 63, left: 4 };
+async function printPng(m) {
+  const b = await bitsCache.get(m.id);
+  const full = document.createElement('canvas');
+  full.width = W; full.height = b.height;
+  drawPacked(full, b.data, b.height, [0, 0, 0], [255, 255, 255]);
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = Math.max(1, b.height - FRAME.top - FRAME.bottom);
+  const x = cv.getContext('2d');
+  x.drawImage(full, 0, -FRAME.top);
+  x.fillStyle = '#fff';
+  x.fillRect(0, 0, FRAME.left, cv.height);
+  return new Promise(r => cv.toBlob(r, 'image/png'));
+}
+// Safari only allows this if the clipboard is asked right on the click, so it
+// gets a promise for the picture rather than the picture.
+const copyPrint = m => navigator.clipboard.write([new ClipboardItem({ 'image/png': printPng(m) })]);
 
 function upsertMessage(m) {
   let item = threadItems.get(m.id);
@@ -1282,18 +1309,33 @@ function upsertMessage(m) {
     cv.title = 'Click to enlarge';
     cv.addEventListener('click', () => zoom(cv));
     const meta = document.createElement('div');
-    el.append(cv, meta);
+    const acts = document.createElement('div');
+    acts.className = 'acts';
+    const copy = document.createElement('button');
+    copy.textContent = 'Copy';
+    copy.title = 'Copy the picture, to paste here or anywhere else';
+    copy.addEventListener('click', () => during(copy, 'Copied ✓', () => copyPrint(m)));
+    const again = document.createElement('button');
+    again.textContent = m.to === me.id ? 'Reprint' : 'Send again';
+    again.title = m.to === me.id ? 'Print it again on my printer' : `Print it again on ${contact(m.to)?.name || m.to}'s printer`;
+    again.addEventListener('click', () => during(again, 'Sent ✓', async () => {
+      const { message } = await api(`/api/messages/${m.id}/reprint`, { method: 'POST' });
+      if (to === message.to || to === message.from) { upsertMessage(message); showLast(); }
+    }));
+    acts.append(copy, again);
+    el.append(cv, meta, acts);
     // newest on top
     const older = [...threadItems.values()].filter(i => i.msg.id < m.id).sort((a, b) => b.msg.id - a.msg.id)[0];
     if (older) older.el.before(el); else $('thread').append(el);
-    item = { el, msg: m };
+    item = { el, meta, again, msg: m };
     threadItems.set(m.id, item);
     if (!bitsCache.has(m.id)) bitsCache.set(m.id, api(`/api/messages/${m.id}/bits`));
     bitsCache.get(m.id).then(b => drawPacked(cv, b.data, b.height)).catch(() => bitsCache.delete(m.id));
   }
   item.msg = m;
   const [text, cls] = stateText(m);
-  const meta = item.el.lastChild;
+  const { meta } = item;
+  item.again.hidden = m.state === 'queued' || m.state === 'printing';   // it's already on its way
   const who = m.from === m.to ? '' : m.from === me.id ? 'You · ' : `${contact(m.from)?.name || m.from} · `;
   meta.textContent = `${who}${when(m.at)} · ${text}`;
   meta.className = 'meta ' + cls;
@@ -1302,8 +1344,8 @@ function upsertMessage(m) {
 // The closed drawer still says how the latest one is doing.
 function showLast() {
   const last = [...threadItems.values()].sort((a, b) => b.msg.id - a.msg.id)[0];
-  $('lastState').textContent = last ? last.el.lastChild.textContent : '';
-  $('lastState').className = last ? last.el.lastChild.className.replace('meta', '').trim() : '';
+  $('lastState').textContent = last ? last.meta.textContent : '';
+  $('lastState').className = last ? last.meta.className.replace('meta', '').trim() : '';
 }
 function markSeen() {
   const inc = [...threadItems.values()].filter(i => i.msg.from === to).map(i => i.msg.id);

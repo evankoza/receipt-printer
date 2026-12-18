@@ -162,6 +162,8 @@ with people and a conversation added. On top of that editor it can paste
 (Ctrl+V) and drop pictures anywhere, undo/redo, crop,
 rotate, flip, duplicate, snap to the centre and edges, draw lines, boxes and
 ovals, and pinch to resize. Long text wraps and the paper grows to fit.
+Each past print can be copied as a picture (without its frame: `FRAME` in
+`messages.js` must match the server's) or printed again.
 Keys: Ctrl+Z / Ctrl+Shift+Z, Ctrl+D duplicate, arrows nudge (Shift = 10),
 Delete, Esc, Ctrl+Enter send; Alt while dragging turns snapping off.
 Bump `?v=` in `messages.html` when `messages.js` changes.

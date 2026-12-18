@@ -177,7 +177,6 @@
 
   /* who it goes to: folder tabs on the paper itself, inside the card. The
      chosen one is the same sheet as the paper; the others sit behind it. */
-  #tabs { display: flex; align-items: flex-end; gap: 12px; }
   #people { display: flex; align-items: flex-end; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .person, .person:hover {
     display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; flex: none;
@@ -189,7 +188,6 @@
   .new { background: var(--accent); color: #fff; border-radius: 4px; font-size: 11px; line-height: 17px; padding: 0 5px; font-weight: 400; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #c92a2a; flex: none; }
   .dot.on { background: #2f9e44; } .dot.half { background: var(--accent-hover); }
-  #toStatus { color: var(--ink-muted); font-size: 12px; padding-bottom: 7px; margin-left: auto; white-space: nowrap; }
 
   /* what was sent before: a drawer on the card's bottom edge */
   #paperWrap { border-radius: 10px 10px 0 0; padding-bottom: 34px; }
@@ -198,7 +196,7 @@
     display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 16px;
     background: none; border: none; border-radius: 0 0 10px 10px; text-align: left; font-size: 13px;
   }
-  #threadTitle { font-family: var(--mono); font-size: 12px; text-transform: uppercase; letter-spacing: .12em;
+  .threadTitle { font-family: var(--mono); font-size: 12px; text-transform: uppercase; letter-spacing: .12em;
                  color: var(--accent); font-weight: 600; white-space: nowrap; }
   #lastState { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--ink-muted);
                overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -212,6 +210,8 @@
   /* smooth scaling here: shrunk dither patterns turn to noise when pixelated */
   .note canvas { display: block; width: 100%; background: #fdfdf8; border: 1px solid var(--line); cursor: zoom-in; }
   .meta { font-family: var(--mono); font-size: 11px; color: var(--ink-muted); margin-top: 6px; text-align: center; }
+  .acts { display: flex; justify-content: center; gap: 6px; margin-top: 6px; }
+  .acts button { height: auto; padding: 5px 12px; font-size: 12px; }
   .ok { color: #2f9e44 !important; } .wait { color: var(--accent) !important; } .bad { color: #c92a2a !important; }
   #zoom { margin: auto; border: none; padding: 0; background: none; max-height: 94vh; }
   #zoom::backdrop { background: rgba(28, 27, 24, .55); }
@@ -288,7 +288,7 @@
 <main id="app" hidden>
   <div id="previewCol">
     <div id="paperWrap">
-      <div id="tabs"><div id="people"></div><span id="toStatus"></span></div>
+      <div id="people"></div>
       <div id="paper">
         <canvas id="preview" width="384" height="400"></canvas>
         <div id="overlay"></div>
@@ -297,7 +297,7 @@
     </div>
     <div id="history">
       <button id="historyBtn" aria-expanded="false" aria-controls="thread">
-        <span id="threadTitle">History</span>
+        <span class="threadTitle">History</span>
         <span class="new" id="historyNew" hidden>new</span>
         <span id="lastState"></span>
         <span class="chev">▾</span>
@@ -420,6 +420,6 @@
 
 <dialog id="zoom"><canvas></canvas></dialog>
 
-<script src="messages.js?v=4"></script>
+<script src="messages.js?v=5"></script>
 </body>
 </html>

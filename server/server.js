@@ -534,7 +534,7 @@ const publicMsg = m => ({ id: m.id, from: m.from, to: m.to, at: m.at, height: m.
 app.get('/api/me', requirePerson, (req, res) => {
   // newest message each person sent me, so the page can badge unread ones
   const lastIncoming = {};
-  for (const m of messages) if (m.to === req.me.id && m.from !== req.me.id) lastIncoming[m.from] = m.id;
+  for (const m of messages) if (m.to === req.me.id && m.from !== req.me.id && m.by !== req.me.id) lastIncoming[m.from] = m.id;
   res.json({
     me: { id: req.me.id, name: req.me.name, hasPrinter: !!req.me.deviceToken },
     contacts: people.filter(p => p.deviceToken).map(p => ({
@@ -562,6 +562,20 @@ app.get('/api/messages/:id/bits', requirePerson, (req, res) => {
   res.json({ width: WIDTH_DOTS, height: m.height, data: m.bits });
 });
 
+// Queue a finished receipt and keep it in the history.
+function queueMessage(p, who, bits) {
+  const height = bits.length / WIDTH_BYTES;
+  const id = enqueue(p, bits, height);
+  if (!id) return null;
+  const m = { id, ...who, at: Date.now(), height, bits: bits.toString('base64'), state: 'queued' };
+  messages.push(m);
+  messageById.set(id, m);
+  while (messages.length > MAX_HISTORY) messageById.delete(messages.shift().id);
+  saveMessagesSoon();
+  pump(p);
+  return m;
+}
+
 app.post('/api/send', requirePerson, (req, res) => {
   const me = req.me;
   const reject = (code, error) => {
@@ -587,15 +601,24 @@ app.post('/api/send', requirePerson, (req, res) => {
   const bits = bracket(Buffer.concat([blankRows(10), v.bits, dashRows(8, 0), sender]));
   const rows = bits.length / WIDTH_BYTES;
 
-  const id = enqueue(p, bits, rows);
-  if (!id) return reject(503, `${to.name}'s printer has a full queue — try again later`);
-  const m = { id, from: me.id, to: to.id, at: Date.now(), height: rows, bits: bits.toString('base64'), state: 'queued' };
-  messages.push(m);
-  messageById.set(id, m);
-  while (messages.length > MAX_HISTORY) messageById.delete(messages.shift().id);
-  saveMessagesSoon();
-  console.log(`[job ${id}] message ${me.id} -> ${to.id}, ${rows} rows`);
-  pump(p);
+  const m = queueMessage(p, { from: me.id, to: to.id }, bits);
+  if (!m) return reject(503, `${to.name}'s printer has a full queue — try again later`);
+  console.log(`[job ${m.id}] message ${me.id} -> ${to.id}, ${rows} rows`);
+  res.json({ message: publicMsg(m) });
+});
+
+// Print a past message again, exactly as it was (same sender, same date), on
+// the printer it went to. `by` is who asked: your own reprint isn't new mail.
+app.post('/api/messages/:id/reprint', requirePerson, (req, res) => {
+  const old = messageById.get(Number(req.params.id));
+  if (!old || (old.from !== req.me.id && old.to !== req.me.id)) return res.status(404).json({ error: 'not found' });
+  if (rateLimited(`person:${req.me.id}`, MSG_RATE_LIMIT))
+    return res.status(429).json({ error: `Slow down: ${MSG_RATE_LIMIT.max} messages a minute` });
+  const p = personById(old.to)?.deviceToken ? printers.get(old.to) : null;
+  if (!p) return res.status(404).json({ error: 'No such printer' });
+  const m = queueMessage(p, { from: old.from, to: old.to, by: req.me.id }, Buffer.from(old.bits, 'base64'));
+  if (!m) return res.status(503).json({ error: 'That printer has a full queue — try again later' });
+  console.log(`[job ${m.id}] reprint of ${old.id} by ${req.me.id}, ${m.height} rows`);
   res.json({ message: publicMsg(m) });
 });
 
