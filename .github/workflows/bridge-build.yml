@@ -4,9 +4,11 @@
 # like bridge-v1 is pushed.
 name: Build bridge
 
+# No paths filter: on a push, GitHub requires a paths filter AND the tag
+# filter to match, so with one a bridge-v* tag alone would never build.
 on:
   push:
-    paths: ['bridge/**', '.github/workflows/bridge-build.yml']
+    branches: ['**']
     tags: ['bridge-v*']
   workflow_dispatch:
 
