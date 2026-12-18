@@ -1,0 +1,9 @@
+{
+  "name": "Paper Mail",
+  "short_name": "Paper Mail",
+  "description": "Send messages and photos to a friend's receipt printer",
+  "display": "standalone",
+  "background_color": "#16181d",
+  "theme_color": "#16181d",
+  "icons": [{ "src": "paper-mail.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
