@@ -470,3 +470,21 @@ if (!KEY) {
   setInterval(() => { if (!document.hidden) loadMe(); }, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 }
+
+// ---------- theme ----------
+// Follows the device until the button is used; then the choice sticks.
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name=theme-color]').content = t === 'light' ? '#ECEAE3' : '#16181d';
+  $('themeBtn').textContent = t === 'light' ? '☾' : '☀';
+  $('themeBtn').title = t === 'light' ? 'Switch to dark' : 'Switch to light';
+}
+applyTheme(document.documentElement.dataset.theme || 'dark');
+$('themeBtn').addEventListener('click', () => {
+  const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  localStorage.setItem('pm_theme', t);
+  applyTheme(t);
+});
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', e => {
+  if (!localStorage.getItem('pm_theme')) applyTheme(e.matches ? 'light' : 'dark');
+});
