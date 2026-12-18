@@ -3,228 +3,404 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#16181d">
-<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ECEAE3">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Paper Mail">
 <link rel="manifest" href="messages.webmanifest">
 <link rel="icon" href="paper-mail.svg" type="image/svg+xml">
 <title>Paper Mail</title>
+<meta name="robots" content="noindex" />
 <style>
-  /* Two themes. Light follows evankoza.com (warm paper, ink, pumpkin, mono
-     labels, square chips); dark is the original. data-theme on <html> is set
-     before first paint from the saved choice or the device setting. */
-  :root, [data-theme="dark"] {
-    --bg: #16181d; --panel: #1f2229; --panel2: #262a33; --text: #e8e8e8;
-    --muted: #9aa0ab; --accent: #ffb454; --on-accent: #1a1205; --border: #343946;
-    --ok: #5ad66f; --bad: #e05555; --err-text: #ff7a7a; --half: #ffb454;
-    --sel-bg: #2c2618; --well: #0d0e11; --shadow: rgba(0,0,0,.5);
-    --radius: 12px; --radius-sm: 8px; --chip-radius: 999px;
-    --label-font: inherit; --label-color: var(--muted); --label-spacing: .08em;
-    --grid: none;
-    color-scheme: dark;
+  :root {
+    --bg: #ECEAE3;
+    --ink: #1c1b18;
+    --accent: #C95000;
+    --accent-hover: #F2622E;
+    --ink-muted: rgba(28, 27, 24, 0.58);
+    --ink-faint: rgba(28, 27, 24, 0.40);
+    --line: rgba(28, 27, 24, 0.14);
+    --paper: #F4F2EB;
+    --mono: ui-monospace, Menlo, Consolas, "Courier New", monospace;
   }
-  [data-theme="light"] {
-    --bg: #ECEAE3; --panel: #F4F2EB; --panel2: #ECEAE3; --text: #1c1b18;
-    --muted: rgba(28, 27, 24, 0.58); --accent: #C95000; --on-accent: #fff;
-    --border: rgba(28, 27, 24, 0.14);
-    --ok: #2e7d3a; --bad: #c0392b; --err-text: #b3261e; --half: #F2622E;
-    --sel-bg: #F4F2EB; --well: #dedbd1; --shadow: rgba(28, 27, 24, .18);
-    --radius: 0; --radius-sm: 0; --chip-radius: 0;
-    --label-font: ui-monospace, Menlo, Consolas, "Courier New", monospace;
-    --label-color: #C95000; --label-spacing: .16em;
-    --grid: linear-gradient(rgba(28,27,24,.07) 1px, transparent 1px) 0 0 / 100% 32px,
-            linear-gradient(90deg, rgba(28,27,24,.07) 1px, transparent 1px) 0 0 / 32px 100%;
-    color-scheme: light;
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.5;
   }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--text);
-    font: 15px/1.45 "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-    -webkit-font-smoothing: antialiased; }
-  body { padding-bottom: env(safe-area-inset-bottom); background-image: var(--grid); background-attachment: fixed; }
-  header {
-    display: flex; align-items: center; gap: 10px; padding: 12px 16px;
-    padding-top: max(12px, env(safe-area-inset-top));
-    border-bottom: 1px solid var(--border); position: sticky; top: 0;
-    background: var(--bg); z-index: 5;
+
+  /* page scrollbar: thin pumpkin pill, not the OS grey slab */
+  html, body {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(201, 80, 0, .40) transparent;
   }
-  header h1 { font-size: 17px; margin: 0; }
-  [data-theme="light"] header h1 { font-family: var(--label-font); text-transform: uppercase;
-    letter-spacing: .1em; font-size: 15px; }
-  #meName { margin-left: auto; color: var(--muted); font-size: 13px; }
-  [data-theme="light"] #meName { font-family: var(--label-font); text-transform: uppercase; letter-spacing: .1em; font-size: 12px; }
-  #themeBtn { padding: 6px 10px; font-size: 15px; line-height: 1; }
-  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #777; flex: none; }
-  .dot.on { background: var(--ok); } .dot.off { background: var(--bad); } .dot.half { background: var(--half); }
-
-  #gate { max-width: 460px; margin: 60px auto; padding: 0 20px; text-align: center; color: var(--muted); }
-  #gate h2 { color: var(--text); }
-
-  #contacts { display: flex; gap: 8px; padding: 12px 16px; overflow-x: auto; scrollbar-width: none; }
-  .chip {
-    display: flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: var(--chip-radius);
-    background: var(--panel); border: 1px solid var(--border); color: var(--text);
-    font: inherit; cursor: pointer; white-space: nowrap; position: relative;
+  html::-webkit-scrollbar, body::-webkit-scrollbar { width: 12px; }
+  html::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background: transparent; }
+  html::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb {
+    background: rgba(201, 80, 0, .34);
+    background-clip: padding-box;
+    border: 3px solid transparent;
+    border-radius: 999px;
   }
-  [data-theme="light"] .chip { font-family: var(--label-font); font-size: 12.5px; letter-spacing: .04em; }
-  .chip.sel { border-color: var(--accent); background: var(--sel-bg); }
-  [data-theme="light"] .chip.sel { box-shadow: inset 0 -2px 0 var(--accent); }
-  .chip .badge { background: var(--accent); color: var(--on-accent); border-radius: var(--chip-radius);
-    font-size: 11px; font-weight: 700; padding: 0 6px; }
-
-  main { display: grid; grid-template-columns: minmax(0, 430px) minmax(0, 1fr); gap: 16px;
-         padding: 0 16px 24px; align-items: start; max-width: 1100px; }
-  @media (max-width: 820px) { main { grid-template-columns: minmax(0, 1fr); } }
-  section { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
-  section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: var(--label-spacing);
-               color: var(--label-color); font-family: var(--label-font);
-               margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
-
-  textarea, select, button, input[type=text] {
-    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
-    border-radius: var(--radius-sm); padding: 9px 11px; font: inherit;
+  html::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover {
+    background: rgba(201, 80, 0, .58);
+    background-clip: padding-box;
   }
-  textarea { width: 100%; resize: vertical; min-height: 84px; font-size: 16px; }
-  [data-theme="light"] textarea { background: #fff; }
-  button { cursor: pointer; }
-  button:hover { border-color: var(--accent); }
-  button.on { border-color: var(--accent); color: var(--accent); }
-  [data-theme="light"] button:not(.chip):not(.primary) { font-family: var(--label-font); font-size: 12.5px;
-    letter-spacing: .06em; text-transform: uppercase; }
-  button.primary { background: var(--accent); color: var(--on-accent); border: none; font-weight: 650;
-                   width: 100%; padding: 12px; font-size: 16px; }
-  [data-theme="light"] button.primary { font-family: var(--label-font); font-size: 13px; font-weight: 600;
-    letter-spacing: .1em; text-transform: uppercase; padding: 14px; border-radius: 10px; }
-  button.primary:disabled { opacity: .45; cursor: not-allowed; }
-  .tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
-  .tools .grow { flex: 1; }
-  .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
-  .row label { min-width: 80px; color: var(--muted); font-size: 13px; }
-  .row input[type=range] { flex: 1; accent-color: var(--accent); min-width: 120px; }
-  details { margin: 4px 0 10px; }
-  summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
-  [data-theme="light"] summary { font-family: var(--label-font); text-transform: uppercase; letter-spacing: .08em; font-size: 11.5px; }
-  #drawTools { display: none; }
-  #drawTools.show { display: flex; }
 
-  #paperWrap { background: var(--well); border-radius: var(--radius-sm); padding: 12px; display: flex; justify-content: center; }
-  #paper { width: 100%; max-width: 384px; position: relative; }
-  #preview { display: block; width: 100%; image-rendering: pixelated; background: #fcfbf4;
-             box-shadow: 0 4px 18px var(--shadow); touch-action: pan-y; }
-  #preview.drawing { touch-action: none; cursor: crosshair; outline: 2px dashed var(--accent); outline-offset: 3px; }
-  .footnote { color: var(--muted); font-size: 12px; text-align: center; margin: 8px 0 12px; }
-  #sendMsg { min-height: 20px; font-size: 13px; color: var(--muted); margin-top: 8px; }
-  #sendMsg.err { color: var(--err-text); } #sendMsg.ok { color: var(--ok); }
+  /* ── layout ───────────────────────────────────────────────── */
+  main {
+    max-width: 1100px; margin: 0 auto;
+    display: flex; gap: clamp(18px, 2.5vw, 32px);
+    padding: clamp(16px, 4vw, 40px) clamp(16px, 3vw, 36px) 80px;
+    align-items: flex-start; flex-wrap: wrap;
+  }
 
-  #thread { display: flex; flex-direction: column; gap: 14px; max-height: 75vh; overflow-y: auto; padding-right: 4px; }
-  #thread:empty::before { content: "No messages yet — send the first one."; color: var(--muted); font-size: 14px; }
-  .msg { display: flex; flex-direction: column; max-width: 230px; }
-  .msg.out { align-self: flex-end; align-items: flex-end; }
-  .msg.in { align-self: flex-start; }
-  /* half size: smooth scaling, or the dither patterns alias into noise */
-  .msg canvas { width: 192px; image-rendering: auto; background: #fcfbf4; border-radius: 3px;
-                box-shadow: 0 2px 10px var(--shadow); cursor: zoom-in; }
-  [data-theme="light"] .msg canvas { border-radius: 0; outline: 1px solid var(--border); }
-  .msg .meta { font-size: 12px; color: var(--muted); margin-top: 5px; }
-  [data-theme="light"] .msg .meta { font-family: var(--label-font); font-size: 11px; letter-spacing: .03em; }
-  .msg .meta.ok { color: var(--ok); } .msg .meta.err { color: var(--err-text); } .msg .meta.wait { color: var(--accent); }
+  /* ---- preview column ---- */
+  /* min-width:0 so the 384px paper is allowed to shrink on a narrow phone
+     instead of pushing the whole page sideways */
+  #previewCol { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+  #paperWrap {
+    background: var(--paper); border: 1px solid var(--line); border-radius: 10px;
+    padding: 16px 16px 24px; /* extra bottom room for the resize grip */
+    max-width: 100%;
+  }
+  #paper {
+    position: relative; width: 384px; max-width: 100%; background: #fdfdf8;
+    /* Default pan-y: the paper is most of a phone screen, so a swipe over it
+       has to scroll the page. Only lock the gesture once there is something
+       to drag or paint (see .painting/.holding below). */
+    touch-action: pan-y;
+  }
+  #paper.painting, #paper.holding { touch-action: none; }
+  #paper canvas { display: block; width: 100%; image-rendering: pixelated; }
+  /* Overlay boxes are sized in % of the canvas, so they track any CSS downscale */
+  #overlay { position: absolute; inset: 0; }
+  .selbox { position: absolute; border: 1.5px dashed var(--accent-hover); pointer-events: none; }
+  .selbox .handle {
+    position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px;
+    background: var(--accent); border-radius: 3px; pointer-events: auto; cursor: nwse-resize;
+  }
+  #previewMeta, #layersHint, .hint { display: none; }
 
-  #zoom { border: none; background: transparent; padding: 0; max-width: 100vw; max-height: 100vh; }
-  #zoom::backdrop { background: rgba(0,0,0,.8); }
-  #zoom canvas { width: min(384px, 92vw); image-rendering: pixelated; display: block; }
+  /* ---- controls column ---- */
+  #controls { flex: 1 1 340px; min-width: 320px; max-width: 480px;
+              display: flex; flex-direction: column; gap: 14px; }
+  section {
+    background: var(--paper); border: 1px solid var(--line);
+    border-radius: 10px; padding: 14px 16px;
+  }
+  section h2 {
+    font-family: var(--mono); font-size: 12px; text-transform: uppercase;
+    letter-spacing: .12em; color: var(--accent); margin: 0 0 10px; font-weight: 600;
+  }
+  .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+  .row label { min-width: 86px; color: var(--ink-muted); font-size: 13px; }
+  .row input[type=range] { flex: 1; accent-color: var(--accent); }
+  .row output { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums;
+                color: var(--ink-muted); font-size: 13px; }
+  select, input[type=text], input[type=number], textarea, button {
+    background: #fff; color: var(--ink); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 10px; font: inherit; font-size: 14px;
+  }
+  textarea { width: 100%; resize: vertical; }
+  button { cursor: pointer; transition: border-color .15s, color .15s; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary {
+    background: var(--accent); color: #fff; font-weight: 700; border: none;
+    padding: 10px 18px; font-size: 15px; width: 100%;
+  }
+  button.primary:hover { background: var(--accent-hover); color: #fff; }
+  button.primary:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary.sent, button.primary.sent:hover { background: #bdbab2; color: #fff; opacity: 1; cursor: default; }
+  button.primary.err, button.primary.err:hover { background: #c92a2a; color: #fff; }
+  #deleteEl { padding: 5px 10px; font-size: 13px; }
+  button.danger { color: #c92a2a; }
+  button.danger:hover { border-color: #c92a2a; color: #c92a2a; }
+  .seg { display: inline-flex; gap: 4px; }
+  .brushBtn { padding: 6px 12px; }
+  .brushBtn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .brushBtn.active:hover { color: #fff; }
+  #paper.painting { cursor: crosshair; }
+  #elementList { display: flex; flex-direction: column; gap: 6px; }
+  .elItem {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+    background: #fff; border: 1px solid var(--line); border-radius: 6px;
+    cursor: pointer; font-size: 13px;
+  }
+  .elItem.selected { border-color: var(--accent); }
+  .elItem .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .elItem .grip { color: var(--ink-faint); cursor: grab; user-select: none; }
+  .elItem .del {
+    border: none; background: none; color: var(--ink-faint); padding: 2px 6px;
+    font-size: 15px; line-height: 1; border-radius: 4px;
+  }
+  .elItem .del:hover { color: #c92a2a; background: rgba(201,42,42,.10); }
+  /* ▲▼ reorder: the drag-and-drop path below is mouse-only (HTML5 DnD never
+     fires on touch), so these buttons are the only way to restack on a phone. */
+  .elItem .ord {
+    border: none; background: none; color: var(--ink-faint); padding: 2px 5px;
+    font-size: 11px; line-height: 1; border-radius: 4px;
+  }
+  .elItem .ord:hover:not(:disabled) { color: var(--accent); background: rgba(201,80,0,.10); }
+  .elItem .ord:disabled { opacity: .28; cursor: default; }
+  .elItem.dragging { opacity: .45; }
+  .elItem.dropAbove { box-shadow: 0 -2px 0 var(--accent); }
+  .elItem.dropBelow { box-shadow: 0 2px 0 var(--accent); }
+  /* Swap instructions by input type, not width — a small window with a mouse
+     should still be told to drag. */
+  .touchOnly { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    .mouseOnly { display: none; }
+    .touchOnly { display: inline; }
+  }
+  #paperGrip {
+    position: absolute; left: 0; right: 0; bottom: -18px; height: 18px;
+    background: var(--paper); border: 1px solid var(--line); border-top: none;
+    border-radius: 0 0 8px 8px; cursor: ns-resize; text-align: center;
+    color: var(--ink-faint); font-size: 12px; line-height: 14px; user-select: none;
+    touch-action: none;
+  }
+  #paperGrip:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* ── Paper Mail: people + conversation ── */
+  [hidden] { display: none !important; }
+  main {
+    display: grid; justify-content: start; row-gap: 14px;
+    grid-template-columns: minmax(0, 418px) minmax(340px, 480px);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "paper controls" "talk controls";
+  }
+  #previewCol { grid-area: paper; }
+  #controls { grid-area: controls; min-width: 0; }
+  #talk { grid-area: talk; min-width: 0; }
+  #people { display: flex; flex-wrap: wrap; gap: 8px; }
+  .person { display: inline-flex; align-items: center; gap: 8px; }
+  .person.active { border-color: var(--accent); color: var(--accent); }
+  .person .new { background: var(--accent); color: #fff; border-radius: 4px; font-size: 11px; padding: 0 5px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #c92a2a; }
+  .dot.on { background: #2f9e44; } .dot.half { background: var(--accent-hover); }
+  #toStatus { color: var(--ink-muted); font-size: 13px; margin-top: 10px; }
+  #thread { display: flex; flex-direction: column; gap: 14px; max-height: 60vh; overflow-y: auto; padding: 2px; scrollbar-width: thin; }
+  #thread:empty::before { content: "Nothing yet."; color: var(--ink-faint); font-size: 13px; }
+  .note { display: flex; flex-direction: column; width: 62%; }
+  .note.out { align-self: flex-end; align-items: flex-end; }
+  /* smooth scaling here: shrunk dither patterns turn to noise when pixelated */
+  .note canvas { display: block; width: 100%; background: #fdfdf8; border: 1px solid var(--line); cursor: zoom-in; }
+  .note .meta { font-family: var(--mono); font-size: 11px; color: var(--ink-muted); margin-top: 5px; }
+  .note .meta.ok { color: #2f9e44; } .note .meta.wait { color: var(--accent); } .note .meta.bad { color: #c92a2a; }
+  #zoom { margin: auto; border: none; padding: 0; background: none; max-height: 94vh; }
+  #zoom::backdrop { background: rgba(28, 27, 24, .55); }
+  #zoom canvas { display: block; width: min(384px, 92vw); image-rendering: pixelated; cursor: zoom-out; }
+  #gate { max-width: 430px; margin: 12vh auto 0; padding: 0 16px; }
+  #gate p { color: var(--ink-muted); font-size: 15px; }
+  #gateErr { color: #c92a2a !important; margin-top: 10px; }
+
+  /* ── editing tools ── */
+  .row.tail { margin: 10px 0 0; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:disabled:hover { border-color: var(--line); color: var(--ink); }
+  button.primary:disabled:hover { color: #fff; }
+  #cropBtn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  /* always in reach, however long the panels above it get */
+  #sendBar { position: sticky; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 5;
+             box-shadow: 0 4px 18px rgba(28, 27, 24, .12); }
+  #paper.cropping { cursor: crosshair; touch-action: none; }
+  .selbox .handle::after { content: ""; position: absolute; inset: -12px; }  /* easier to grab with a thumb */
+  .guide { position: absolute; border-left: 1px solid var(--accent); }
+  .cropbox { position: absolute; outline: 1.5px solid var(--accent); box-shadow: 0 0 0 2000px rgba(28, 27, 24, .45); }
+  #paper.cropping #overlay { overflow: hidden; }
+  body.dropping::after {
+    content: "Drop it anywhere"; position: fixed; inset: 10px; z-index: 50; pointer-events: none;
+    display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 12px;
+    background: rgba(236, 234, 227, .86); color: var(--accent);
+    font: 600 16px var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  }
+
+  /* one column once the two no longer fit side by side */
+  @media (max-width: 830px) {
+    main { grid-template-columns: minmax(0, 480px); grid-template-rows: none;
+           grid-template-areas: "paper" "controls" "talk"; }
+  }
+
+  /* ── phones ───────────────────────────────────────────────────
+     The paper is a real 384px printer bitmap, so the goal here is to give
+     back every pixel of page chrome we can and keep the downscale tiny
+     (390px viewport lands the canvas at ~366px = 95%, which still reads
+     crisply at dpr 2). Everything else is thumb sizing. */
+  @media (max-width: 560px) {
+    main { padding: 12px 10px 72px; gap: 14px; }
+    #paperWrap { padding: 8px 8px 22px; border-radius: 8px; }
+    #controls { min-width: 0; max-width: none; width: 100%; }
+    section { padding: 12px 12px; }
+
+  }
+
+  /* Thumb sizing keys off the *pointer*, not the width — a phone in landscape is
+     844px wide and still has no mouse, so a width query would skip it. */
+  @media (max-width: 560px), (hover: none) and (pointer: coarse) {
+    .row { gap: 10px; margin-bottom: 12px; }
+    .row input[type=range] { height: 30px; }
+    input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+    select, input[type=text], input[type=number], textarea, button { font-size: 16px; }
+    /* 16px inputs also stop iOS Safari zooming the page on focus */
+    .elItem { padding: 9px 8px; gap: 6px; }
+    .elItem .del { padding: 8px 10px; font-size: 17px; }
+    .elItem .ord { padding: 8px 7px; font-size: 13px; }
+    .elItem .grip { display: none; }   /* DnD is mouse-only; ▲▼ replaces it */
+    .brushBtn { padding: 9px 14px; }
+    #paperGrip { bottom: -22px; height: 22px; line-height: 18px; }
+  }
 </style>
-<script>
-  // before first paint, so the page never flashes the wrong theme
-  (function () {
-    var t = localStorage.getItem('pm_theme');
-    if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-    document.documentElement.dataset.theme = t;
-    document.querySelector('meta[name=theme-color]').content = t === 'light' ? '#ECEAE3' : '#16181d';
-  })();
-</script>
 </head>
 <body>
-<header>
-  <h1>🧾 Paper Mail</h1>
-  <span id="meName"></span>
-  <button id="themeBtn" title="Switch light / dark"></button>
-</header>
-
 <div id="gate" hidden>
-  <h2>Open your personal link</h2>
-  <p>This page only works from the link you were sent: it has your login built in.
-     Open that link on each phone or computer you want to send from.</p>
-  <p id="gateErr" style="color:#ff7a7a"></p>
+  <section>
+    <h2>Paper Mail</h2>
+    <p>Open this page from the personal link you were sent. It logs you in.</p>
+    <p id="gateErr"></p>
+  </section>
 </div>
 
-<div id="app" hidden>
-  <nav id="contacts"></nav>
-  <main>
-    <section>
-      <h2><span id="toDot" class="dot"></span><span id="toLabel">To…</span></h2>
-      <textarea id="text" placeholder="Write something…" maxlength="2000"></textarea>
-      <div class="tools">
-        <button id="photoBtn">📷 Photo</button>
-        <input type="file" id="photoFile" accept="image/*" hidden>
-        <button id="drawBtn">✏️ Draw</button>
-        <span class="grow"></span>
-        <button id="clearBtn" title="Start over">Clear</button>
+<main id="app" hidden>
+  <div id="previewCol">
+    <div id="paperWrap">
+      <div id="paper">
+        <canvas id="preview" width="384" height="400"></canvas>
+        <div id="overlay"></div>
+        <div id="paperGrip" title="Drag to change paper length">⋯</div>
       </div>
-      <div class="tools" id="drawTools">
-        <button id="penBtn" class="on">Pen</button>
-        <button id="eraseBtn">Eraser</button>
-        <select id="penSize" title="Pen size">
-          <option value="3">Fine</option><option value="6" selected>Medium</option><option value="12">Thick</option>
+    </div>
+    <div id="previewMeta"></div>
+  </div>
+
+  <section id="talk">
+    <h2 id="threadTitle">Conversation</h2>
+    <div id="thread"></div>
+  </section>
+
+  <div id="controls">
+    <section>
+      <h2>Send to</h2>
+      <div id="people"></div>
+      <div id="toStatus"></div>
+    </section>
+
+    <section>
+      <h2>Add content</h2>
+      <div class="row">
+        <button id="addText">＋ Text</button>
+        <button id="addImage">＋ Image</button>
+        <button id="addDraw">＋ Draw</button>
+        <button id="pasteBtn" title="Paste a picture or text you copied (Ctrl+V)">Paste</button>
+        <input type="file" id="imageFile" accept="image/*" multiple hidden>
+        <span style="flex:1"></span>
+        <button id="fitHeight" title="Shrink/grow the paper to fit the content">Fit paper</button>
+      </div>
+      <div id="elementList"></div>
+      <div class="row tail">
+        <button id="undoBtn" title="Undo (Ctrl+Z)" disabled>Undo</button>
+        <button id="redoBtn" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
+        <span style="flex:1"></span>
+        <button id="startOver" title="Clear everything (Undo brings it back)">Start over</button>
+      </div>
+    </section>
+
+    <section id="elProps" hidden>
+      <h2>Selected element</h2>
+      <div id="textProps" hidden>
+        <div class="row"><textarea id="textContent" rows="2" placeholder="Your text…"></textarea></div>
+        <div class="row">
+          <label>Font</label>
+          <select id="textFont">
+            <option value="monospace">Mono</option>
+            <option value="system-ui, sans-serif">Sans</option>
+            <option value="Georgia, serif">Serif</option>
+            <option value="'Comic Sans MS', cursive">Comic</option>
+          </select>
+          <select id="textAlign">
+            <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+          </select>
+          <label style="min-width:auto"><input type="checkbox" id="textBold"> Bold</label>
+        </div>
+        <div class="row"><label>Size</label><input type="range" id="textSize" min="10" max="96" value="24"><output>24</output></div>
+      </div>
+      <div id="imageProps" hidden>
+        <div class="row">
+          <button id="cropBtn" title="Then drag over the part to keep">Crop</button>
+          <button id="rotBtn" title="Quarter turn">Rotate</button>
+          <button id="flipBtn" title="Mirror">Flip</button>
+          <button id="fillBtn" title="As wide as the paper">Fill width</button>
+        </div>
+        <div class="row"><label>Scale</label><input type="range" id="imgScale" min="5" max="200" value="100"><output>100</output></div>
+        <div class="row"><label>Angle</label><input type="range" id="imgRot" min="-180" max="180" value="0"><output>0</output></div>
+      </div>
+      <div id="drawProps" hidden>
+        <div class="row">
+          <label>Brush</label>
+          <div class="seg" id="brushSeg">
+            <button class="brushBtn active" data-brush="black">Black</button>
+            <button class="brushBtn" data-brush="white">White</button>
+            <button class="brushBtn" data-brush="erase">Erase</button>
+          </div>
+        </div>
+        <div class="row">
+          <label>Shape</label>
+          <div class="seg" id="toolSeg">
+            <button class="brushBtn active" data-tool="pen">Pen</button>
+            <button class="brushBtn" data-tool="line">Line</button>
+            <button class="brushBtn" data-tool="box">Box</button>
+            <button class="brushBtn" data-tool="oval">Oval</button>
+          </div>
+        </div>
+        <div class="row"><label>Brush size</label><input type="range" id="brushSize" min="1" max="60" value="8"><output>8</output></div>
+        <div class="row"><button id="clearDraw" class="danger">Clear layer</button></div>
+      </div>
+      <div id="layerAdjust" hidden>
+        <div class="row"><label>Layer bright</label><input type="range" id="layerBright" min="-100" max="100" value="0"><output>0</output></div>
+        <div class="row"><label>Layer contrast</label><input type="range" id="layerContrast" min="-100" max="100" value="0"><output>0</output></div>
+        <div class="row"><label>Opacity</label><input type="range" id="layerOpacity" min="0" max="100" value="100"><output>100</output></div>
+        <div class="row"><label style="min-width:auto"><input type="checkbox" id="layerInvert"> Invert this layer</label></div>
+      </div>
+      <div class="row tail">
+        <button id="dupBtn" title="Ctrl+D">Duplicate</button>
+        <button id="centerBtn">Center</button>
+        <span style="flex:1"></span>
+        <button id="deleteEl" class="danger">Delete</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Print style</h2>
+      <div class="row">
+        <label>Dither</label>
+        <select id="dither">
+          <option value="floyd">Floyd–Steinberg</option>
+          <option value="atkinson">Atkinson</option>
+          <option value="bayer4">Bayer 4×4</option>
+          <option value="bayer8">Bayer 8×8</option>
+          <option value="halftone">Halftone dots</option>
+          <option value="crosshatch">Crosshatch</option>
+          <option value="threshold">Plain threshold</option>
         </select>
-        <button id="undoBtn">Undo</button>
       </div>
-      <details>
-        <summary>Text &amp; photo style</summary>
-        <div class="row"><label>Text size</label><input type="range" id="size" min="14" max="80" value="28"></div>
-        <div class="row"><label>Font</label>
-          <select id="font">
-            <option value="system-ui, -apple-system, 'Segoe UI', sans-serif">Sans</option>
-            <option value="Georgia, 'Times New Roman', serif">Serif</option>
-            <option value="ui-monospace, Menlo, Consolas, monospace">Mono</option>
-            <option value="'Comic Sans MS', 'Marker Felt', 'Chalkboard SE', cursive">Handwritten</option>
-          </select>
-          <select id="align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
-          <label style="min-width:auto"><input type="checkbox" id="bold"> Bold</label>
-        </div>
-        <div class="row"><label>Text goes</label>
-          <select id="textPos"><option value="above">above the photo</option><option value="below">below the photo</option></select>
-        </div>
-        <div class="row"><label>Photo style</label>
-          <select id="dither">
-            <option value="floyd">Smooth (Floyd–Steinberg)</option>
-            <option value="atkinson">Crisp (Atkinson)</option>
-            <option value="bayer4">Pattern (Bayer)</option>
-            <option value="halftone">Newspaper dots</option>
-            <option value="crosshatch">Crosshatch</option>
-            <option value="threshold">Black &amp; white</option>
-          </select>
-        </div>
-        <div class="row"><label>Photo size</label><input type="range" id="photoW" min="30" max="100" value="100"></div>
-        <div class="row"><label>Brightness</label><input type="range" id="bright" min="-100" max="100" value="10"></div>
-        <div class="row"><label>Contrast</label><input type="range" id="contrast" min="-100" max="100" value="10"></div>
-      </details>
-      <div id="paperWrap"><div id="paper"><canvas id="preview" width="384" height="120"></canvas></div></div>
-      <div class="footnote" id="footnote">Exactly what will print. Your name and the time are added at the bottom.</div>
-      <button id="sendBtn" class="primary" disabled>Send</button>
-      <div id="sendMsg"></div>
+      <div class="row"><label>Brightness</label><input type="range" id="brightness" min="-100" max="100" value="0"><output>0</output></div>
+      <div class="row"><label>Contrast</label><input type="range" id="contrast" min="-100" max="100" value="0"><output>0</output></div>
+      <div class="row"><label>Threshold</label><input type="range" id="threshold" min="1" max="254" value="128"><output>128</output></div>
+      <div class="row" id="cellRow"><label>Pattern size</label><input type="range" id="cellSize" min="3" max="12" value="6"><output>6</output></div>
+      <div class="row"><label style="min-width:auto"><input type="checkbox" id="invert"> Invert</label></div>
     </section>
 
-    <section>
-      <h2 id="threadTitle">Conversation</h2>
-      <div id="thread"></div>
+    <section id="sendBar">
+      <button id="printBtn" class="primary">Print it</button>
     </section>
-  </main>
-</div>
+  </div>
+</main>
 
 <dialog id="zoom"><canvas></canvas></dialog>
 
-<script src="dither.js"></script>
-<script src="messages.js"></script>
+<script src="messages.js?v=3"></script>
 </body>
 </html>

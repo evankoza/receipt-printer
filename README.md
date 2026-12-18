@@ -155,6 +155,17 @@ Use the system's own Python on Linux (`/usr/bin/python3`). Some
 self-compiled or pyenv Pythons are built without Bluetooth sockets. The
 Docker image already uses Ubuntu's Python.
 
+## The messenger page
+
+`web/messages.html` + `messages.js` is the editor from meaningwithoutany.ca
+with people and a conversation added. On top of that editor it can paste
+(Ctrl+V or the Paste button) and drop pictures anywhere, undo/redo, crop,
+rotate, flip, duplicate, snap to the centre and edges, draw lines, boxes and
+ovals, and pinch to resize. Long text wraps and the paper grows to fit.
+Keys: Ctrl+Z / Ctrl+Shift+Z, Ctrl+D duplicate, arrows nudge (Shift = 10),
+Delete, Esc, Ctrl+Enter send; Alt while dragging turns snapping off.
+Bump `?v=` in `messages.html` when `messages.js` changes.
+
 ## 3. The public editor (GitHub Pages)
 
 `web/index.html` and `web/app.js` are fully static. Set `RELAY_URL` at the
