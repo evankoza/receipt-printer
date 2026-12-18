@@ -17,7 +17,13 @@ Runs anywhere the printer can be reached:
     bridge uninstall   stop starting automatically
     bridge status      show the saved settings and whether it's installed
 
-With no command: runs setup if there are no settings yet, else runs.
+    bridge check       say in plain words whether everything is working
+
+With no command (a double-click): if a file called paper-mail-code.txt with
+the setup code in it lies next to the program, it sets itself up without
+asking anything: finds the printer, prints a test, starts itself from then on.
+Without that file it asks its way through setup. Once set up, a double-click
+starts it again if it isn't running, and says how it's doing.
 
 Settings live in a small JSON file (see `bridge status` for where). For
 Docker or servers they can come from the environment instead:
@@ -98,7 +104,10 @@ def data_dir() -> Path:
     if os.environ.get("PAPER_MAIL_BRIDGE_DIR"):
         d = Path(os.environ["PAPER_MAIL_BRIDGE_DIR"])
     elif SYSTEM == "Windows":
-        d = Path(os.environ.get("APPDATA", Path.home())) / "PaperMailBridge"
+        # Not %APPDATA%: apps like the Claude desktop app get a private copy of
+        # that, so they would look at different settings than this program.
+        old = Path(os.environ.get("APPDATA", Path.home())) / "PaperMailBridge"
+        d = old if (old / "bridge-config.json").exists() else Path.home() / "PaperMailBridge"
     elif SYSTEM == "Darwin":
         d = Path.home() / "Library" / "Application Support" / "PaperMailBridge"
     else:
@@ -140,6 +149,25 @@ def save_config(cfg: dict):
 
 def valid_relay(code: str) -> bool:
     return bool(re.match(r"^wss?://[^/\s]+/device\?token=[A-Za-z0-9]+$", code or ""))
+
+
+def write_state(**now):
+    """What the running bridge last knew, for `check` to read."""
+    try:
+        tmp = data_dir() / "state.tmp"
+        tmp.write_text(json.dumps({**now, "at": time.time()}))
+        os.replace(tmp, data_dir() / "state.json")
+    except OSError:
+        pass
+
+
+def read_state() -> dict:
+    """The running bridge's state, or {} if it hasn't reported for a while."""
+    try:
+        st = json.loads((data_dir() / "state.json").read_text())
+        return st if time.time() - st["at"] < 90 else {}
+    except Exception:
+        return {}
 
 
 def setup_logging(to_file=True):
@@ -243,6 +271,23 @@ def paired_bluetooth_linux():
     return found
 
 
+def windows_bt_name(mac):
+    """The name a paired Bluetooth device goes by ("MPT-II"), or ""."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            rf"SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices\{mac.lower()}") as k:
+            return bytes(winreg.QueryValueEx(k, "Name")[0]).split(b"\0")[0].decode("utf-8", "replace").strip()
+    except Exception:
+        return ""
+
+
+def windows_bt_mac(hwid):
+    """The other end's address, from a Bluetooth COM port's hardware id."""
+    m = re.search(r"&([0-9A-F]{12})_", (hwid or "").upper())
+    return m.group(1) if m else ""
+
+
 def candidates():
     """Every printer this machine might reach: [(spec, description, likely)]."""
     out = []
@@ -255,7 +300,10 @@ def candidates():
                 # the incoming one has 000000000000 and is useless to us.
                 if "000000000000" in hwid:
                     continue
-                out.append((p.device, desc + " (Bluetooth)", True))
+                name = windows_bt_name(windows_bt_mac(hwid))
+                # 2 = named like a printer, 1 = some other Bluetooth device
+                out.append((p.device, f"{name or 'Bluetooth device'} on {p.device}",
+                            2 if PRINTER_HINTS.search(name) else 1))
             else:
                 out.append((p.device, desc, False))
         elif SYSTEM == "Darwin":
@@ -272,7 +320,29 @@ def candidates():
         for mac, name in paired_bluetooth_linux():
             out.append((f"bt:{mac}", f"{name} ({mac}, Bluetooth)", bool(PRINTER_HINTS.search(name))))
     # likely printers first
-    return sorted(out, key=lambda c: not c[2])
+    return sorted(out, key=lambda c: -int(c[2]))
+
+
+def lasting_spec(spec):
+    """Windows can give a printer a new COM number when it's paired again, so
+    remember it by its Bluetooth address instead where there is one."""
+    if SYSTEM == "Windows":
+        for p in serial.tools.list_ports.comports():
+            if p.device == spec and windows_bt_mac(p.hwid):
+                return f"btport:{windows_bt_mac(p.hwid)}"
+    return spec
+
+
+def resolve_spec(spec):
+    """The port to open for a saved printer, or None if it isn't there."""
+    if spec == "auto":
+        return resolve_auto()
+    if spec.startswith("btport:"):
+        for p in serial.tools.list_ports.comports():
+            if windows_bt_mac(p.hwid) == spec[7:]:
+                return p.device
+        return None
+    return spec
 
 
 def resolve_auto():
@@ -310,7 +380,7 @@ def probe(timeout=PROBE_TIMEOUT):
 
 def printer_connect(spec):
     global printer
-    target = resolve_auto() if spec == "auto" else spec
+    target = resolve_spec(spec)
     if not target:
         raise OSError("no printer found — is it paired and switched on? (try: bridge printers)")
     t = open_transport(target)
@@ -419,16 +489,18 @@ async def bridge(cfg):
     failed_job = 0    # real error (bad dimensions) — relay should mark it failed
     requeue_job = 0   # printer trouble — relay should put it back in the queue
     printing = False
-
+    last_err = None
     async with ws_connect(cfg["relay"], ping_interval=20, ping_timeout=20,
                                   max_size=2**22, open_timeout=20) as ws:
         log.info("relay connected")
+        RECONNECT["delay"] = 5      # it works: if it drops later, come back quickly
 
         async def send_status():
+            write_state(relay=True, printer=printer is not None, note=last_err or "")
             await ws.send(json.dumps({"type": "status", "printer": printer is not None}))
 
         async def status_loop():
-            last_err = None
+            nonlocal last_err
             while True:
                 if printer is None:
                     try:
@@ -514,30 +586,33 @@ def single_instance():
         return None
 
 
+RECONNECT = {"delay": 5}
+
+
 async def run_forever(cfg):
-    delay = 5
     while True:
+        why = "the connection dropped"
         try:
             await bridge(cfg)
-            delay = 5
         except InvalidStatus as e:
-            log.info(f"relay refused the connection ({e}) — is the address right?")
+            why = f"relay refused the connection ({e}) — is the address right?"
         except websockets.exceptions.ConnectionClosed as e:
             code = e.rcvd.code if e.rcvd else None
             if code == 4001:
-                log.info("the relay doesn't recognise this printer's token — run setup with a new code")
-                delay = 60
+                why = "the relay doesn't recognise this printer's token — run setup with a new code"
+                RECONNECT["delay"] = 60
             elif code == 4000:
-                log.info("another bridge for this printer connected elsewhere; retrying in a minute")
-                delay = 60
+                why = "another bridge for this printer connected elsewhere; retrying in a minute"
+                RECONNECT["delay"] = 60
             else:
-                log.info(f"relay connection dropped: {e}")
+                why = f"relay connection dropped: {e}"
         except Exception as e:
-            log.info(f"relay connection dropped: {e}")
+            why = f"relay connection dropped: {e}"
+        log.info(why)
         printer_close()
-        await asyncio.sleep(delay)
-        if delay < 60:
-            delay = min(60, delay * 2)
+        write_state(relay=False, printer=False, note=why)
+        await asyncio.sleep(RECONNECT["delay"])
+        RECONNECT["delay"] = min(30 if RECONNECT["delay"] < 60 else 60, RECONNECT["delay"] * 2)
 
 
 def cmd_run():
@@ -817,7 +892,7 @@ def cmd_setup():
         if not yes("  Did a receipt come out?"):
             if yes("  Try a different one?"):
                 continue
-        cfg["printer"] = spec
+        cfg["printer"] = lasting_spec(spec)
         break
 
     save_config(cfg)
@@ -832,6 +907,171 @@ def cmd_setup():
         print("\nAll done! Messages sent to this printer will print whenever it's on.")
     elif yes("Run it now in this window instead?"):
         return cmd_run()
+    return 0
+
+
+# ---------------------------------------------------- setup without questions --
+
+CODE_FILE = "paper-mail-code.txt"
+
+
+def code_from_file():
+    """The setup code from paper-mail-code.txt next to the program, or ""."""
+    here = Path(sys.executable if FROZEN else __file__).resolve().parent
+    for f in (here / CODE_FILE, here / (CODE_FILE + ".txt")):     # Windows hides a doubled .txt
+        try:
+            raw = f.read_bytes()
+        except OSError:
+            continue
+        # Notepad and PowerShell like to save UTF-16
+        text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "replace")
+        m = re.search(r"wss?://[^/\s]+/device\?token=[A-Za-z0-9]+", text)
+        if m:
+            return m.group(0)
+    return ""
+
+
+def open_bluetooth_settings():
+    try:
+        if SYSTEM == "Windows":
+            os.startfile("ms-settings:bluetooth")
+        elif SYSTEM == "Darwin":
+            subprocess.run(["open", "x-apple.systempreferences:com.apple.BluetoothSettings"], capture_output=True)
+    except Exception:
+        pass
+
+
+def find_printer(give_up_after=3600):
+    """Try every likely printer until one really answers. Connects to it and
+    returns its spec, or None after an hour."""
+    end = time.time() + give_up_after
+    said, opened = None, False
+    while time.time() < end:
+        found = [c for c in candidates() if c[2]]
+        for spec, desc, _ in found:
+            print(f"   Trying {desc}...")
+            try:
+                printer_connect(spec)
+                return spec
+            except Exception as e:
+                log.info(f"{spec}: {e}")
+        stage = "silent" if found else "none"
+        if stage != said:
+            said = stage
+            if found:
+                print("\n   It's connected to this computer but isn't answering. Please check that:")
+                print("     - the printer is switched on and charged")
+                print("     - it's close to this computer")
+                print("     - no phone is connected to it")
+            else:
+                print("\n   This computer doesn't know the printer yet. Please:")
+                print("     1. Switch the printer on.")
+                if SYSTEM == "Windows":
+                    print("     2. In the Bluetooth window that just opened, choose Add device, then Bluetooth.")
+                elif SYSTEM == "Darwin":
+                    print("     2. Look in the Bluetooth settings that just opened.")
+                else:
+                    print("     2. Pair it in this computer's Bluetooth settings.")
+                print("     3. Pick the printer. It's often called MPT-11, MPT-II, or something with Printer in it.")
+                print("     4. If it asks for a PIN, type 0000. If that's wrong, try 1234.")
+            print("   Leave this window open. It carries on by itself once the printer answers.\n")
+        if not found and not opened:
+            opened = True
+            open_bluetooth_settings()
+        time.sleep(4)
+    return None
+
+
+def wait_until_working(since, seconds=75):
+    """Wait for the background bridge to report that everything is connected."""
+    end = time.time() + seconds
+    while time.time() < end:
+        st = read_state()
+        if st.get("at", 0) >= since and st.get("relay") and st.get("printer"):
+            return True
+        time.sleep(1)
+    return False
+
+
+def cmd_quick(code):
+    """Everything setup does, without asking anything."""
+    global printer
+    logging.getLogger().setLevel(logging.WARNING)
+    print(f"\n=== {APP} ===\n\nSetting up your printer. This takes a minute or two.\n")
+
+    print("1. Connecting to Paper Mail...")
+    said = False
+    while True:
+        err = asyncio.run(check_relay(code))
+        if not err:
+            break
+        if "recognise" in err:
+            print("   The code in paper-mail-code.txt isn't accepted. Ask for a fresh setup file.")
+            return 1
+        if not said:
+            print(f"   Can't reach it yet. Is this computer online? Still trying... ({err})")
+            said = True
+        time.sleep(8)
+    print("   OK\n")
+
+    print("2. Looking for the printer...")
+    while True:
+        spec = find_printer()
+        if not spec:
+            print("   Gave up looking. Open this program again when the printer is ready.")
+            return 1
+        print("   Found it. Printing a test receipt...")
+        ok = print_test()
+        printer_close()
+        if ok:
+            break
+        print("   It stopped answering halfway. Is there paper in it, and is it charged? Trying again...\n")
+        time.sleep(5)
+    print("   OK\n")
+
+    cfg = load_config()
+    cfg.update(relay=code, printer=lasting_spec(spec))
+    save_config(cfg)
+
+    print("3. Making it start by itself...")
+    return start_and_confirm()
+
+
+def start_and_confirm():
+    since = time.time()
+    cmd_install()
+    if wait_until_working(since):
+        print("\nALL DONE. The printer is connected, and messages will print by themselves.")
+        print("You can close this window.")
+        return 0
+    print("\nIt's installed, but it isn't fully connected yet:")
+    return cmd_check()
+
+
+def cmd_check():
+    """Plain words on how things are, for a person or for their Claude."""
+    cfg = load_config()
+    if not valid_relay(cfg.get("relay", "")):
+        print("NOT SET UP: open the program and let it finish setting up.")
+        return 1
+    lock = single_instance()
+    if lock:
+        lock.close()
+        print("NOT RUNNING: open the program again and it will start by itself.")
+        return 1
+    st = read_state()
+    if not st:
+        print("STARTING: it's running but hasn't reported yet. Look again in a minute.")
+        return 1
+    if not st["relay"]:
+        print(f"NO CONNECTION to Paper Mail: {st['note']}")
+        print("Check this computer's internet. It keeps trying by itself.")
+        return 1
+    if not st["printer"]:
+        print(f"PRINTER NOT ANSWERING: {st['note'] or 'still looking for it'}")
+        print("Switch it on, charge it, bring it closer. It reconnects by itself.")
+        return 1
+    print("WORKING: connected to Paper Mail, and the printer answers.")
     return 0
 
 
@@ -875,6 +1115,9 @@ def cmd_status():
 
 def main():
     global CONFIG_FILE
+    for stream in (sys.stdout, sys.stderr):     # piped output on Windows can't encode every character
+        if stream and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     if "--config" in args:
         i = args.index("--config")
@@ -882,15 +1125,31 @@ def main():
         del args[i:i + 2]
     cmd = args[0] if args else None
     commands = {"setup": cmd_setup, "run": cmd_run, "test": cmd_test, "printers": cmd_printers,
-                "install": cmd_install, "uninstall": cmd_uninstall, "status": cmd_status}
+                "install": cmd_install, "uninstall": cmd_uninstall, "status": cmd_status, "check": cmd_check}
     if cmd is None:
-        # double-clicked: set up first time, else run
-        if not valid_relay(load_config().get("relay", "")):
-            rc = cmd_setup()
-            if FROZEN and SYSTEM == "Windows":
-                ask("\nPress Enter to close this window")
-            return rc
-        return cmd_run()
+        # double-clicked
+        configured = valid_relay(load_config().get("relay", ""))
+        code = code_from_file()
+        if configured and not FROZEN:
+            return cmd_run()
+        try:
+            if configured:
+                lock = single_instance()
+                if lock:
+                    lock.close()
+                    rc = start_and_confirm()
+                else:
+                    rc = cmd_check()
+            else:
+                rc = cmd_quick(code) if code else cmd_setup()
+        except KeyboardInterrupt:
+            return 1
+        except Exception as ex:        # never let the window vanish with the reason in it
+            print(f"\nSomething went wrong: {type(ex).__name__}: {ex}")
+            rc = 1
+        if FROZEN and SYSTEM == "Windows" and sys.stdin and sys.stdin.isatty():
+            ask("\nPress Enter to close this window")
+        return rc
     if cmd not in commands:
         print(__doc__)
         return 2

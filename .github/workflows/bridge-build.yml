@@ -45,6 +45,7 @@ jobs:
           dist/${{ matrix.file }} install
           dist/${{ matrix.file }} status | tee st.txt
           grep -q "Starts itself: yes" st.txt
+          dist/${{ matrix.file }} check | cat     # must not crash when piped
           dist/${{ matrix.file }} uninstall
           dist/${{ matrix.file }} status | grep -q "Starts itself: no"
       - uses: actions/upload-artifact@v4
